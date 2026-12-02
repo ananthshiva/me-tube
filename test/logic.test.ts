@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { affinityBonus, classifyView, finalScore, heuristicScore, isAvoided, likedChannels, pickQueries } from '../src/agent/scoring';
+import { EMPTY_PROFILE, Profile } from '../src/agent/types';
+import { GeminiProvider } from '../src/llm/gemini';
+import { extractJson } from '../src/llm/json';
+import { parseDuration } from '../src/youtube/duration';
+import { quotaDay } from '../src/youtube/quota';
+import { Video } from '../src/youtube/types';
+
+const video = (over: Partial<Video> = {}): Video => ({
+  id: 'abc',
+  title: 'Crispy street food in Bangkok',
+  description: 'Night market tour',
+  channelId: 'ch1',
+  channelTitle: 'Food Ranger',
+  thumbnail: '',
+  durationSec: 45,
+  views: 1000,
+  publishedAt: '',
+  ...over,
+});
+const profile: Profile = { ...EMPTY_PROFILE, summary: 'You love street food', queries: ['street food asia', 'quick recipes'], avoid: ['prank'] };
+
+test('parseDuration', () => {
+  assert.equal(parseDuration('PT59S'), 59);
+  assert.equal(parseDuration('PT1M5S'), 65);
+  assert.equal(parseDuration('PT2M'), 120);
+  assert.equal(parseDuration('PT1H'), 3600);
+  assert.equal(parseDuration('P0D'), 0);
+  assert.equal(parseDuration('garbage'), 0);
+});
+
+test('extractJson handles fences and chatter', () => {
+  assert.deepEqual(extractJson('{"a":1}'), { a: 1 });
+  assert.deepEqual(extractJson('```json\n{"a":2}\n```'), { a: 2 });
+  assert.deepEqual(extractJson('Sure! Here you go: {"a":3} hope that helps'), { a: 3 });
+  assert.throws(() => extractJson('no json here'));
+});
+
+test('classifyView treats quick swipes as skips', () => {
+  assert.equal(classifyView(1, 40), 'skip');
+  assert.equal(classifyView(5, 40), 'watch');
+  assert.equal(classifyView(1, 8), 'skip');
+  assert.equal(classifyView(2, 8), 'watch');
+  assert.equal(classifyView(2, 0), 'skip');
+});
+
+test('pickQueries rotates through queries and channels', () => {
+  const p = { ...profile, favoriteChannels: ['MrBeast'] };
+  assert.deepEqual(pickQueries(p, 0, 2), ['street food asia', 'quick recipes']);
+  assert.deepEqual(pickQueries(p, 2, 2), ['MrBeast shorts', 'street food asia']);
+  assert.deepEqual(pickQueries(EMPTY_PROFILE, 0, 2), []);
+});
+
+test('heuristic and affinity scoring', () => {
+  assert.ok(heuristicScore(video(), profile) > heuristicScore(video({ title: 'Car review', description: '', channelTitle: 'Cars' }), profile));
+  assert.equal(heuristicScore(video(), EMPTY_PROFILE), 5);
+  const aff = { ch1: { title: 'Food Ranger', score: 4 }, ch2: { title: 'Spam', score: -10 } };
+  assert.equal(affinityBonus(video(), aff), 2);
+  assert.equal(affinityBonus(video({ channelId: 'ch2' }), aff), -4);
+  assert.equal(finalScore(video(), profile, aff, 7), 9);
+  assert.deepEqual(likedChannels(aff), ['ch1']);
+});
+
+test('isAvoided matches avoid list', () => {
+  assert.equal(isAvoided(video({ title: 'Epic PRANK on my dad' }), profile), true);
+  assert.equal(isAvoided(video(), profile), false);
+});
+
+test('quotaDay rolls over at Pacific midnight (UTC-8)', () => {
+  assert.equal(quotaDay(Date.parse('2026-12-02T07:59:00Z')), '2026-12-01');
+  assert.equal(quotaDay(Date.parse('2026-12-02T08:01:00Z')), '2026-12-02');
+});
+
+test('GeminiProvider sends key in header and asks for JSON', async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }), { status: 200 });
+  }) as typeof fetch;
+  const out = await new GeminiProvider('KEY', 'gemini-flash-latest').complete({ system: 's', prompt: 'p', json: true });
+  assert.equal(out, '{"ok":true}');
+  assert.match(calls[0].url, /models\/gemini-flash-latest:generateContent$/);
+  assert.equal((calls[0].init.headers as Record<string, string>)['x-goog-api-key'], 'KEY');
+  const body = JSON.parse(String(calls[0].init.body));
+  assert.equal(body.generationConfig.responseMimeType, 'application/json');
+  assert.equal(body.systemInstruction.parts[0].text, 's');
+});

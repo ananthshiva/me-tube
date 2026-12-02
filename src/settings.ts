@@ -1,0 +1,43 @@
+import { loadJSON, saveJSON } from './storage';
+
+export type ProviderId = 'gemini' | 'anthropic';
+
+export interface Settings {
+  provider: ProviderId;
+  geminiKey: string;
+  geminiModel: string;
+  anthropicKey: string;
+  anthropicModel: string;
+  youtubeKey: string;
+  /** Longest video (seconds) allowed in the feed. Shorts can be up to 3 minutes. */
+  maxSeconds: number;
+  /** Two-letter language code passed to YouTube search, e.g. "en". Empty = any. */
+  language: string;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  provider: 'gemini',
+  geminiKey: '',
+  // "-latest" alias always points at Google's current Flash model, so it survives model retirements.
+  geminiModel: 'gemini-flash-latest',
+  anthropicKey: '',
+  anthropicModel: 'claude-haiku-5-5',
+  youtubeKey: '',
+  maxSeconds: 180,
+  language: 'en',
+};
+
+const KEY = 'settings:v1';
+
+export async function loadSettings(): Promise<Settings> {
+  const saved = await loadJSON<Partial<Settings>>(KEY, {});
+  return { ...DEFAULT_SETTINGS, ...saved };
+}
+
+export async function saveSettings(s: Settings): Promise<void> {
+  await saveJSON(KEY, s);
+}
+
+export function activeLlmKey(s: Settings): string {
+  return s.provider === 'gemini' ? s.geminiKey : s.anthropicKey;
+}
