@@ -12,6 +12,7 @@ import {
 import { KeyboardSafe } from '../components/KeyboardSafe';
 import { chatWithAgent } from '../agent/agent';
 import { memory } from '../agent/memory';
+import { Mood } from '../agent/moods';
 import { ChatMessage, Profile } from '../agent/types';
 import { createProvider } from '../llm';
 import { Settings } from '../settings';
@@ -19,6 +20,7 @@ import { colors } from '../theme';
 
 interface Props {
   settings: Settings;
+  mood: Mood;
   /** Bumped by the feed when the agent leaves a note, so we reload the chat. */
   chatVersion: number;
   onProfileChanged: () => void;
@@ -31,7 +33,7 @@ const STARTERS = [
   'Show me more coding and tech tips, less unboxing',
 ];
 
-export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) {
+export function AgentScreen({ settings, mood, chatVersion, onProfileChanged }: Props) {
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [text, setText] = useState('');
@@ -40,9 +42,9 @@ export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) 
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
   useEffect(() => {
-    memory.chat().then(setChat);
-    memory.profile().then(setProfile);
-  }, [chatVersion]);
+    memory.chat(mood.id).then(setChat);
+    memory.profile(mood.id).then(setProfile);
+  }, [chatVersion, mood.id]);
 
   const send = async (msg: string) => {
     const body = msg.trim();
@@ -58,18 +60,18 @@ export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) 
     }
     setBusy(true);
     try {
-      const current = profile ?? (await memory.profile());
-      const { reply, profile: next } = await chatWithAgent(llm, current, chat, body);
-      await memory.saveProfile(next);
+      const current = await memory.profile(mood.id);
+      const { reply, profile: next } = await chatWithAgent(llm, current, chat, body, mood);
+      await memory.saveProfile(mood.id, next);
       setProfile(next);
       const final = [...history, { role: 'agent' as const, text: reply, at: Date.now() }];
       setChat(final);
-      await memory.saveChat(final);
+      await memory.saveChat(mood.id, final);
       onProfileChanged();
     } catch (e) {
       const final = [...history, { role: 'agent' as const, text: `Sorry, that didn't work: ${(e as Error).message}`, at: Date.now() }];
       setChat(final);
-      await memory.saveChat(final);
+      await memory.saveChat(mood.id, final);
     } finally {
       setBusy(false);
     }
@@ -78,7 +80,9 @@ export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) 
   return (
     <KeyboardSafe style={styles.root}>
       <Pressable style={styles.profileCard} onPress={() => setShowProfile((s) => !s)}>
-        <Text style={styles.profileTitle}>What I'm looking for {showProfile ? '▴' : '▾'}</Text>
+        <Text style={styles.profileTitle}>
+          {mood.emoji} {mood.name}: what I'm looking for {showProfile ? '▴' : '▾'}
+        </Text>
         <Text style={styles.profileSummary} numberOfLines={showProfile ? undefined : 2}>
           {profile?.summary || 'Nothing yet. Tell me what you like to watch.'}
         </Text>
@@ -99,7 +103,7 @@ export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) 
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
         ListEmptyComponent={
           <View style={{ gap: 8 }}>
-            <Text style={styles.hint}>Describe your taste in your own words. Try one of these:</Text>
+            <Text style={styles.hint}>Describe what {mood.name} should show, in your own words. Try one of these:</Text>
             {STARTERS.map((s) => (
               <Pressable key={s} style={styles.starter} onPress={() => send(s)}>
                 <Text style={styles.starterText}>{s}</Text>
@@ -120,7 +124,7 @@ export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) 
           style={styles.input}
           value={text}
           onChangeText={setText}
-          placeholder="e.g. more travel vlogs, fewer pranks"
+          placeholder={`Tune ${mood.name}: e.g. more travel vlogs, fewer pranks`}
           placeholderTextColor={colors.muted}
           multiline
           onSubmitEditing={() => send(text)}

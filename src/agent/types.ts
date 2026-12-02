@@ -19,7 +19,8 @@ export const EMPTY_PROFILE: Profile = {
   updatedAt: 0,
 };
 
-export type FeedbackAction = 'like' | 'dislike' | 'skip' | 'watch';
+/** 'full' = tapped "Watch full video" on a longer video: the strongest positive signal. */
+export type FeedbackAction = 'like' | 'dislike' | 'skip' | 'watch' | 'full';
 
 export interface FeedbackEvent {
   videoId: string;

@@ -1,16 +1,29 @@
 import { loadJSON, saveJSON } from '../storage';
+import { DEFAULT_MOOD_ID } from './moods';
 import { AFFINITY_DELTA } from './scoring';
 import { ChannelAffinity, ChatMessage, EMPTY_PROFILE, FeedbackEvent, Profile } from './types';
 
-/** Everything the agent remembers, stored on the phone. */
+/** Per-mood keys. The default mood falls back to the keys used before moods existed. */
+const k = (mood: string, name: string) => `mood:${mood}:${name}`;
+async function loadMood<T>(mood: string, name: string, legacyKey: string, fallback: T): Promise<T> {
+  const v = await loadJSON<T | null>(k(mood, name), null);
+  if (v !== null) return v;
+  return mood === DEFAULT_MOOD_ID ? loadJSON<T>(legacyKey, fallback) : fallback;
+}
+
+/**
+ * Everything the agent remembers, stored on the phone.
+ * Profile, chat, reactions and search rotation are per mood. Channel affinity and the
+ * "already seen" list are shared, so a video never repeats across moods.
+ */
 export const memory = {
-  profile: () => loadJSON<Profile>('agent:profile', EMPTY_PROFILE),
-  saveProfile: (p: Profile) => saveJSON('agent:profile', p),
+  profile: (mood: string) => loadMood<Profile>(mood, 'profile', 'agent:profile', EMPTY_PROFILE),
+  saveProfile: (mood: string, p: Profile) => saveJSON(k(mood, 'profile'), p),
 
-  chat: () => loadJSON<ChatMessage[]>('agent:chat', []),
-  saveChat: (c: ChatMessage[]) => saveJSON('agent:chat', c.slice(-60)),
+  chat: (mood: string) => loadMood<ChatMessage[]>(mood, 'chat', 'agent:chat', []),
+  saveChat: (mood: string, c: ChatMessage[]) => saveJSON(k(mood, 'chat'), c.slice(-60)),
 
-  events: () => loadJSON<FeedbackEvent[]>('agent:events', []),
+  events: (mood: string) => loadMood<FeedbackEvent[]>(mood, 'events', 'agent:events', []),
   affinity: () => loadJSON<ChannelAffinity>('agent:affinity', {}),
 
   async seen(): Promise<Set<string>> {
@@ -22,23 +35,23 @@ export const memory = {
     await saveJSON('agent:seen', merged.slice(-5000));
   },
 
-  async recordEvent(e: FeedbackEvent) {
-    const events = await loadJSON<FeedbackEvent[]>('agent:events', []);
+  async recordEvent(mood: string, e: FeedbackEvent) {
+    const events = await memory.events(mood);
     events.push(e);
-    await saveJSON('agent:events', events.slice(-300));
+    await saveJSON(k(mood, 'events'), events.slice(-300));
 
-    const aff = await loadJSON<ChannelAffinity>('agent:affinity', {});
+    const aff = await memory.affinity();
     const cur = aff[e.channelId] ?? { title: e.channelTitle, score: 0 };
     aff[e.channelId] = { title: e.channelTitle, score: cur.score + AFFINITY_DELTA[e.action] };
     await saveJSON('agent:affinity', aff);
 
-    const pending = (await loadJSON<number>('agent:eventsSinceRefine', 0)) + 1;
-    await saveJSON('agent:eventsSinceRefine', pending);
+    const pending = (await memory.eventsSinceRefine(mood)) + 1;
+    await saveJSON(k(mood, 'sinceRefine'), pending);
   },
 
-  eventsSinceRefine: () => loadJSON<number>('agent:eventsSinceRefine', 0),
-  resetRefineCounter: () => saveJSON('agent:eventsSinceRefine', 0),
+  eventsSinceRefine: (mood: string) => loadMood<number>(mood, 'sinceRefine', 'agent:eventsSinceRefine', 0),
+  resetRefineCounter: (mood: string) => saveJSON(k(mood, 'sinceRefine'), 0),
 
-  cursor: () => loadJSON<number>('agent:queryCursor', 0),
-  saveCursor: (n: number) => saveJSON('agent:queryCursor', n),
+  cursor: (mood: string) => loadMood<number>(mood, 'cursor', 'agent:queryCursor', 0),
+  saveCursor: (mood: string, n: number) => saveJSON(k(mood, 'cursor'), n),
 };

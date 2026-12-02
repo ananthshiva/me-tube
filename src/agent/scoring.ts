@@ -5,7 +5,7 @@ const WORD = /[\p{L}\p{N}]+/gu;
 const words = (s: string) => (s.toLowerCase().match(WORD) ?? []).filter((w) => w.length > 2);
 
 /** How each reaction moves a channel's affinity. */
-export const AFFINITY_DELTA: Record<FeedbackAction, number> = { like: 2, dislike: -3, skip: -0.5, watch: 0.5 };
+export const AFFINITY_DELTA: Record<FeedbackAction, number> = { like: 2, dislike: -3, skip: -0.5, watch: 0.5, full: 3 };
 
 /** A watch counts as a skip if you left in the first 3 seconds or the first 20% of the video. */
 export function classifyView(watchedSec: number, durationSec: number): 'skip' | 'watch' {
@@ -61,4 +61,30 @@ export function likedChannels(affinity: ChannelAffinity, min = 2): string[] {
     .filter(([, a]) => a.score >= min)
     .sort((a, b) => b[1].score - a[1].score)
     .map(([id]) => id);
+}
+
+export type LengthMode = 'shorts' | 'mix' | 'long';
+export type DurationBucket = 'short' | 'medium' | 'long';
+
+/**
+ * Which YouTube duration bucket each search uses. Each search costs the same 100 quota units
+ * whatever the bucket, so longer videos cost nothing extra: we just aim the same searches differently.
+ */
+export function durationFor(mode: LengthMode, slot: number): DurationBucket {
+  if (mode === 'shorts') return 'short';
+  if (mode === 'long') return slot % 2 === 0 ? 'medium' : 'long';
+  return slot % 2 === 0 ? 'short' : 'medium';
+}
+
+/** Does a video belong in a feed with this length mode? `maxShort` is the Shorts cutoff in seconds. */
+export function fitsLength(durationSec: number, mode: LengthMode, maxShort: number): boolean {
+  if (durationSec <= 0) return false;
+  if (mode === 'shorts') return durationSec <= maxShort;
+  if (mode === 'long') return durationSec > maxShort && durationSec <= 3 * 3600;
+  return durationSec <= 3 * 3600;
+}
+
+/** Shorts play whole; anything longer plays as a preview clip. */
+export function isShort(durationSec: number, maxShort: number): boolean {
+  return durationSec > 0 && durationSec <= maxShort;
 }

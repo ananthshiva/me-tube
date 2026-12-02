@@ -162,3 +162,27 @@ test('Gemini does not retry a bad key', async () => {
   await assert.rejects(new GeminiProvider('K', 'gemini-flash-latest', noSleep).complete({ system: 's', prompt: 'p' }), /API key not valid/);
   assert.equal(seen.length, 1);
 });
+
+test('moods aim searches at the right video lengths', async () => {
+  const { durationFor, fitsLength, isShort } = await import('../src/agent/scoring');
+  assert.deepEqual([0, 1, 2].map((i) => durationFor('shorts', i)), ['short', 'short', 'short']);
+  assert.deepEqual([0, 1].map((i) => durationFor('mix', i)), ['short', 'medium']);
+  assert.deepEqual([0, 1].map((i) => durationFor('long', i)), ['medium', 'long']);
+
+  assert.equal(fitsLength(45, 'shorts', 180), true);
+  assert.equal(fitsLength(600, 'shorts', 180), false);
+  assert.equal(fitsLength(45, 'long', 180), false);
+  assert.equal(fitsLength(600, 'long', 180), true);
+  assert.equal(fitsLength(45, 'mix', 180), true);
+  assert.equal(fitsLength(600, 'mix', 180), true);
+  assert.equal(fitsLength(5 * 3600, 'mix', 180), false);
+  assert.equal(fitsLength(0, 'mix', 180), false);
+
+  assert.equal(isShort(59, 180), true);
+  assert.equal(isShort(900, 180), false);
+});
+
+test('watching a full video is the strongest positive signal', async () => {
+  const { AFFINITY_DELTA } = await import('../src/agent/scoring');
+  assert.ok(AFFINITY_DELTA.full > AFFINITY_DELTA.like);
+});

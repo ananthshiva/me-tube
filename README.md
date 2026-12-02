@@ -47,6 +47,31 @@ To ship a code change later, pull it and run the same `build` command again, the
 
 iPhone: a standalone install needs a paid Apple developer account, so keep using Expo Go there.
 
+## Moods and full-length videos
+
+**Moods** are separate feeds. Tap **＋ Mood** at the top of the feed, give it a name and emoji, describe what you want in your own words ("calm travel, cozy cooking, nothing loud"), and choose a length:
+
+| Length | What the feed shows |
+|---|---|
+| Shorts | Only Shorts (up to *Longest Short*, default 3 min), played whole |
+| Mix | Shorts plus 4–20 minute videos |
+| Full videos | Only longer videos (4 min to 3 h) |
+
+The agent turns the description into that mood's own searches. Each mood keeps its own preferences, Agent chat and learning, so likes in *Gym* don't change *Chill*. Tap a mood to switch; the feed you left is kept, so switching back is instant. Long-press a mood to edit or delete it. The Agent tab always talks about the mood you're in.
+
+**Longer videos** play as a looping preview of the first *Preview length* seconds (default 60, in Settings). Near the end of the preview a **▶ Watch full video (X min left)** button appears, and the **⤢ Full** button works any time. Either one opens the whole video with YouTube's normal controls, picking up where the preview was. Choosing to watch in full is the strongest "more like this" signal the agent gets.
+
+Longer videos cost the same quota as Shorts. A search is 100 units whatever the length, so a *Mix* or *Full videos* mood just aims the same searches differently.
+
+## Free limits
+
+| Service | Free limit | What it means here |
+|---|---|---|
+| YouTube Data API | 10,000 units/day (search = 100, video details = 1 per 50 videos) | About 100 searches a day. Each refill uses 2 (sometimes 3), and searches are cached for 24 h, so a day's quota is a few hours of steady scrolling. Settings shows what's left. Resets at midnight Pacific (1:30 PM IST). |
+| Gemini API (AI Studio) | Per-minute and per-day request caps per model, which Google changes from time to time (see your [AI Studio rate limits](https://aistudio.google.com/)) | One ranking call per refill, one per Agent message, one per 15 reactions. When a model is busy or capped, the app retries, then switches to Flash-Lite, which has its own allowance. |
+| Expo EAS builds | A monthly number of free cloud builds (see [expo.dev/pricing](https://expo.dev/pricing)) | Only used when you build a new APK. Using the app itself costs nothing. |
+| Expo Go | Free, unlimited | Needs your computer running `npx expo start`. |
+
 ## Getting the two keys
 
 ### 1. Gemini API key (free)
@@ -98,7 +123,8 @@ To add another provider, implement `LLMProvider.complete()` in `src/llm/` and ad
 | `src/llm/` | `LLMProvider` interface, Gemini (REST) and Claude (Messages API over fetch) providers |
 | `src/youtube/` | Data API calls, 24h search cache, video detail cache, daily quota counter |
 | `src/agent/agent.ts` | The three prompts: chat → profile, batch ranking, refine-from-feedback |
-| `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue) |
+| `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue), mood setup |
+| `src/agent/moods.ts` | Mood list, active mood; per-mood memory lives in `memory.ts` |
 | `src/agent/scoring.ts` | Pure scoring helpers (skip detection, affinity, keyword fallback) |
 | `src/components/ShortPlayer.tsx` | YouTube IFrame player in a WebView |
 | `src/screens/` | Feed (vertical swipe), Agent (chat + profile), Settings (keys, quota) |

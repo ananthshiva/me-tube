@@ -24,10 +24,15 @@ async function get(path: string, params: Record<string, string>, key: string) {
   return data;
 }
 
+/** YouTube's own buckets: short < 4 min, medium 4–20 min, long > 20 min. */
+export type { DurationBucket } from '../agent/scoring';
+import type { DurationBucket } from '../agent/scoring';
+
 export interface SearchQuery {
   q?: string;
   channelId?: string;
   language?: string;
+  duration?: DurationBucket;
 }
 
 interface CachedSearch {
@@ -37,7 +42,7 @@ interface CachedSearch {
 }
 
 function cacheKey(s: SearchQuery) {
-  return `yt:search:${s.channelId ?? ''}|${(s.q ?? '').toLowerCase()}|${s.language ?? ''}`;
+  return `yt:search:${s.channelId ?? ''}|${(s.q ?? '').toLowerCase()}|${s.language ?? ''}|${s.duration ?? 'short'}`;
 }
 
 /**
@@ -59,7 +64,7 @@ export async function searchShorts(s: SearchQuery, key: string, seen: Set<string
   const params: Record<string, string> = {
     part: 'id',
     type: 'video',
-    videoDuration: 'short', // under 4 minutes; we filter further by real duration
+    videoDuration: s.duration ?? 'short', // we filter further by real duration
     videoEmbeddable: 'true',
     maxResults: '50',
   };

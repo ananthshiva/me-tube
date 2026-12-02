@@ -1,7 +1,10 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { setupMood } from './agent/feed';
+import { deleteMoodData, loadActiveMoodId, loadMoods, Mood, newMoodId, saveActiveMoodId, saveMoods } from './agent/moods';
+import { MoodEditor } from './components/MoodEditor';
 import { AgentScreen } from './screens/AgentScreen';
 import { FeedScreen } from './screens/FeedScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -25,8 +28,16 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('feed');
   const [profileVersion, setProfileVersion] = useState(0);
   const [chatVersion, setChatVersion] = useState(0);
+  const [moods, setMoods] = useState<Mood[]>([]);
+  const [activeId, setActiveId] = useState<string>('');
+  /** undefined = editor closed, null = creating a new mood, Mood = editing that mood. */
+  const [editing, setEditing] = useState<Mood | null | undefined>(undefined);
 
   useEffect(() => {
+    Promise.all([loadMoods(), loadActiveMoodId()]).then(([list, id]) => {
+      setMoods(list);
+      setActiveId(list.some((m) => m.id === id) ? id : list[0].id);
+    });
     loadSettings().then((s) => {
       setSettings(s);
       // First run: send people to settings, then to the agent.
@@ -47,7 +58,9 @@ function Shell() {
 
   const onAgentNote = useCallback(() => setChatVersion((v) => v + 1), []);
 
-  if (!settings) {
+  const mood = moods.find((m) => m.id === activeId);
+
+  if (!settings || !mood) {
     return (
       <View style={[styles.root, { justifyContent: 'center' }]}>
         <ActivityIndicator color="#fff" />
@@ -60,18 +73,72 @@ function Shell() {
     setSettings(s);
   };
 
+  const selectMood = (m: Mood) => {
+    setActiveId(m.id);
+    saveActiveMoodId(m.id);
+  };
+
+  const saveMood = async (draft: Pick<Mood, 'name' | 'emoji' | 'description' | 'length'>) => {
+    const target = editing;
+    setEditing(undefined);
+    const m: Mood = target ? { ...target, ...draft } : { id: newMoodId(), createdAt: Date.now(), ...draft };
+    const list = target ? moods.map((x) => (x.id === m.id ? m : x)) : [...moods, m];
+    setMoods(list);
+    await saveMoods(list);
+    selectMood(m);
+    // A new mood, or a changed description, gets its searches (re)built by the agent.
+    if (!target || target.description !== m.description) {
+      await setupMood(settings, m);
+      setChatVersion((v) => v + 1);
+    }
+    setProfileVersion((v) => v + 1);
+  };
+
+  const moodOptions = (m: Mood) =>
+    Alert.alert(`${m.emoji} ${m.name}`, m.description || undefined, [
+      { text: 'Edit', onPress: () => setEditing(m) },
+      ...(moods.length > 1
+        ? [
+            {
+              text: 'Delete',
+              style: 'destructive' as const,
+              onPress: async () => {
+                const list = moods.filter((x) => x.id !== m.id);
+                setMoods(list);
+                await saveMoods(list);
+                await deleteMoodData(m.id);
+                if (m.id === activeId) selectMood(list[0]);
+              },
+            },
+          ]
+        : []),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       {/* Screens stay mounted so the feed keeps its place; hidden ones are just not displayed. */}
       <View style={[styles.screen, tab !== 'feed' && styles.hidden]}>
-        <FeedScreen settings={settings} visible={tab === 'feed'} profileVersion={profileVersion} onAgentNote={onAgentNote} />
+        <FeedScreen
+          settings={settings}
+          visible={tab === 'feed' && editing === undefined}
+          profileVersion={profileVersion}
+          moods={moods}
+          mood={mood}
+          onSelectMood={selectMood}
+          onMoodOptions={moodOptions}
+          onAddMood={() => setEditing(null)}
+          onAgentNote={onAgentNote}
+        />
       </View>
       <View style={[styles.screen, tab !== 'agent' && styles.hidden]}>
-        <AgentScreen settings={settings} chatVersion={chatVersion} onProfileChanged={() => setProfileVersion((v) => v + 1)} />
+        <AgentScreen settings={settings} mood={mood} chatVersion={chatVersion} onProfileChanged={() => setProfileVersion((v) => v + 1)} />
       </View>
       <View style={[styles.screen, tab !== 'settings' && styles.hidden]}>
         <SettingsScreen settings={settings} onSave={save} />
       </View>
+
+      <MoodEditor visible={editing !== undefined} initial={editing ?? null} onCancel={() => setEditing(undefined)} onSave={saveMood} />
 
       <View style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 8) }, keyboardOpen && styles.hidden]}>
         <TabButton label="Feed" icon="▶" on={tab === 'feed'} onPress={() => setTab('feed')} />

@@ -3,7 +3,7 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, Vie
 import { KeyboardSafe } from '../components/KeyboardSafe';
 import { createProvider } from '../llm';
 import { ProviderId, Settings } from '../settings';
-import { removeKeys } from '../storage';
+import { removeKeys, removeWhere } from '../storage';
 import { colors } from '../theme';
 import { testYoutubeKey } from '../youtube/api';
 import { DAILY_QUOTA, quotaUsed } from '../youtube/quota';
@@ -57,7 +57,8 @@ export function SettingsScreen({ settings, onSave }: Props) {
         style: 'destructive',
         onPress: async () => {
           await removeKeys('yt:search:');
-          for (const k of ['agent:seen', 'agent:events', 'agent:affinity', 'agent:eventsSinceRefine']) await removeKeys(k);
+          const legacy = ['agent:seen', 'agent:events', 'agent:affinity', 'agent:eventsSinceRefine'];
+          await removeWhere((k) => legacy.includes(k) || /^mood:.*:(events|sinceRefine)$/.test(k));
           setStatus((x) => ({ ...x, reset: 'History cleared.' }));
         },
       },
@@ -102,7 +103,13 @@ export function SettingsScreen({ settings, onSave }: Props) {
         </Section>
 
         <Section title="Feed">
-          <Field label="Longest video (seconds)" value={String(s.maxSeconds)} onChange={(v) => set('maxSeconds', Number(v.replace(/\D/g, '')) || 60)} numeric />
+          <Field label="Longest Short (seconds)" value={String(s.maxSeconds)} onChange={(v) => set('maxSeconds', Number(v.replace(/\D/g, '')) || 60)} numeric />
+          <Field
+            label="Preview length for full videos (seconds)"
+            value={String(s.clipSeconds)}
+            onChange={(v) => set('clipSeconds', Number(v.replace(/\D/g, '')) || 60)}
+            numeric
+          />
           <Field label="Language code (e.g. en, hi, ta; blank = any)" value={s.language} onChange={(v) => set('language', v.trim().toLowerCase())} />
           <Button text="Reset watch history" onPress={resetHistory} subtle />
           {status.reset ? <Text style={styles.status}>{status.reset}</Text> : null}

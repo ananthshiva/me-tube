@@ -12,7 +12,7 @@ type WebViewHandle = { injectJavaScript(js: string): void };
  * The page is served with an https base URL so YouTube receives a proper origin/referrer
  * (embeds without one fail with error 153).
  */
-const ORIGIN = 'https://me-tube.app';
+export const ORIGIN = 'https://me-tube.app';
 
 export interface PlayerHandle {
   play(): void;
@@ -22,11 +22,16 @@ export interface PlayerHandle {
 interface Props {
   videoId: string;
   playing: boolean;
+  /** For longer videos: loop the first N seconds as a preview. 0 = play the whole video. */
+  clipSeconds?: number;
+  /** Seconds newly watched since the last tick (for watch-time feedback). */
   onProgress?: (seconds: number) => void;
+  /** Current playback position in seconds, about once a second. */
+  onTime?: (now: number) => void;
   onError?: (code: number) => void;
 }
 
-function html(videoId: string, autoplay: boolean) {
+function html(videoId: string, autoplay: boolean, clip: number) {
   return `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;inset:0;width:100%;height:100%}</style>
@@ -45,7 +50,8 @@ function onYouTubeIframeAPIReady(){
   setInterval(function(){
     if(!player||!player.getCurrentTime)return;
     var now=player.getCurrentTime(),d=now-last; last=now;
-    if(d>0&&d<2)send({t:'tick',v:d});
+    if(${clip}>0&&now>=${clip}){player.seekTo(0,true);last=0;}
+    send({t:'tick',v:(d>0&&d<2)?d:0,now:now});
   },1000);
 }
 </script>
@@ -53,10 +59,10 @@ function onYouTubeIframeAPIReady(){
 </body></html>`;
 }
 
-export const ShortPlayer = forwardRef<PlayerHandle, Props>(function ShortPlayer({ videoId, playing, onProgress, onError }, ref) {
+export const ShortPlayer = forwardRef<PlayerHandle, Props>(function ShortPlayer({ videoId, playing, clipSeconds = 0, onProgress, onTime, onError }, ref) {
   const web = useRef<WebViewHandle>(null);
   // Only build the page once per video; play/pause go through injected JS.
-  const source = useMemo(() => ({ html: html(videoId, playing), baseUrl: ORIGIN }), [videoId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const source = useMemo(() => ({ html: html(videoId, playing, Math.max(0, Math.round(clipSeconds))), baseUrl: ORIGIN }), [videoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useImperativeHandle(ref, () => ({
     play: () => web.current?.injectJavaScript('player&&player.playVideo&&player.playVideo();true;'),
@@ -66,7 +72,10 @@ export const ShortPlayer = forwardRef<PlayerHandle, Props>(function ShortPlayer(
   const onMessage = (e: WebViewMessageEvent) => {
     try {
       const m = JSON.parse(e.nativeEvent.data);
-      if (m.t === 'tick') onProgress?.(m.v);
+      if (m.t === 'tick') {
+        if (m.v) onProgress?.(m.v);
+        onTime?.(m.now);
+      }
       else if (m.t === 'error') onError?.(m.c);
     } catch {
       // ignore

@@ -1,10 +1,14 @@
 import { extractJson, LLMProvider } from '../llm';
 import { Video } from '../youtube/types';
+import type { Mood } from './moods';
 import { ChannelAffinity, ChatMessage, FeedbackEvent, Profile } from './types';
+
+const moodLine = (m?: Mood) =>
+  m ? `This feed is the viewer's "${m.name}" mood${m.description ? `: ${m.description}` : ''}. Every search and score must fit this mood.` : '';
 
 const PROFILE_RULES = `The profile JSON has:
 - "summary": 1-3 sentences describing what the user enjoys, in second person.
-- "queries": 4-12 short YouTube search queries (2-5 words each) that would surface Shorts they'd like. Be specific and varied; mix broad and niche. Don't add the word "shorts".
+- "queries": 4-12 short YouTube search queries (2-5 words each) that would surface videos they'd like. Be specific and varied; mix broad and niche. Don't add the word "shorts".
 - "favoriteChannels": channel names the user explicitly mentioned liking.
 - "avoid": lowercase words or short phrases for topics they don't want to see.`;
 
@@ -26,8 +30,9 @@ export async function chatWithAgent(
   profile: Profile,
   history: ChatMessage[],
   userText: string,
+  mood?: Mood,
 ): Promise<{ reply: string; profile: Profile }> {
-  const system = `You are the curator of a personal YouTube Shorts feed. The user tells you in plain language what they want to watch. Keep the profile up to date and reply briefly and warmly (1-3 sentences) saying what you changed. If the user asks a question about their feed, answer it from the profile.
+  const system = `You are the curator of a personal YouTube feed. ${moodLine(mood)} The user tells you in plain language what they want to watch. Keep the profile up to date and reply briefly and warmly (1-3 sentences) saying what you changed. If the user asks a question about their feed, answer it from the profile.
 
 ${PROFILE_RULES}
 
@@ -52,6 +57,7 @@ export async function rankBatch(
   profile: Profile,
   affinity: ChannelAffinity,
   videos: Video[],
+  mood?: Mood,
 ): Promise<Record<string, number>> {
   const liked = Object.values(affinity)
     .filter((a) => a.score >= 2)
@@ -62,14 +68,14 @@ export async function rankBatch(
     .map((a) => a.title)
     .slice(0, 15);
 
-  const system = `You rank YouTube Shorts for one viewer. Score each candidate 0-10 for how likely this viewer enjoys it, judging by title, description, and channel. 10 = exactly their taste, 5 = neutral, 0 = something they want to avoid. Penalise clickbait, reuploads, and spam. Return JSON: {"scores": [{"id": string, "s": number}]} covering every candidate.`;
+  const system = `You rank YouTube videos for one viewer's feed. ${moodLine(mood)} Score each candidate 0-10 for how likely this viewer enjoys it, judging by title, description, and channel. 10 = exactly their taste, 5 = neutral, 0 = something they want to avoid. Penalise clickbait, reuploads, and spam. Return JSON: {"scores": [{"id": string, "s": number}]} covering every candidate.`;
 
   const candidates = videos.map((v) => ({
     id: v.id,
     t: v.title.slice(0, 120),
     c: v.channelTitle,
     d: v.description.replace(/\s+/g, ' ').slice(0, 140),
-    sec: v.durationSec,
+    min: Math.round(v.durationSec / 6) / 10,
   }));
   const prompt = `Viewer taste: ${profile.summary || '(not set)'}
 Avoid: ${profile.avoid.join(', ') || '(nothing)'}
@@ -92,8 +98,9 @@ export async function refineFromFeedback(
   llm: LLMProvider,
   profile: Profile,
   events: FeedbackEvent[],
+  mood?: Mood,
 ): Promise<{ note: string; profile: Profile }> {
-  const system = `You maintain a viewer's YouTube Shorts taste profile. Given their recent reactions, adjust the profile: add queries for things they like, drop or narrow queries that produce skips, and add to "avoid" only for clear repeated dislikes. Keep what the user explicitly asked for unless the reactions clearly contradict it.
+  const system = `You maintain a viewer's YouTube taste profile. ${moodLine(mood)} Given their recent reactions, adjust the profile: add queries for things they like, drop or narrow queries that produce skips, and add to "avoid" only for clear repeated dislikes. Keep what the user explicitly asked for unless the reactions clearly contradict it.
 
 ${PROFILE_RULES}
 
@@ -101,6 +108,7 @@ Return JSON: {"note": string (one sentence telling the viewer what you adjusted)
 
   const lines = events.slice(-40).map((e) => {
     const pct = e.durationSec ? Math.round((100 * e.watchedSec) / e.durationSec) : 0;
+    if (e.action === 'full') return `WATCHED FULL VIDEO "${e.title.slice(0, 90)}" by ${e.channelTitle}`;
     return `${e.action.toUpperCase()} (${pct}% watched) "${e.title.slice(0, 90)}" by ${e.channelTitle}`;
   });
   const prompt = `Current profile:\n${JSON.stringify({ ...profile, updatedAt: undefined })}\n\nRecent reactions (oldest first):\n${lines.join('\n')}`;
