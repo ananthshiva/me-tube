@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AgentScreen } from './screens/AgentScreen';
 import { FeedScreen } from './screens/FeedScreen';
@@ -34,6 +34,17 @@ function Shell() {
     });
   }, []);
 
+  // Hide the tab bar while typing so the keyboard sits right under the text field.
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
   const onAgentNote = useCallback(() => setChatVersion((v) => v + 1), []);
 
   if (!settings) {
@@ -62,7 +73,7 @@ function Shell() {
         <SettingsScreen settings={settings} onSave={save} />
       </View>
 
-      <View style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 8) }, keyboardOpen && styles.hidden]}>
         <TabButton label="Feed" icon="▶" on={tab === 'feed'} onPress={() => setTab('feed')} />
         <TabButton label="Agent" icon="✦" on={tab === 'agent'} onPress={() => setTab('agent')} />
         <TabButton label="Settings" icon="⚙" on={tab === 'settings'} onPress={() => setTab('settings')} />

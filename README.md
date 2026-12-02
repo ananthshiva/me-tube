@@ -25,7 +25,27 @@ You need a computer with [Node.js 20+](https://nodejs.org) for the first step on
 5. Go to **Agent** and describe what you want, e.g. *"cooking hacks, street food, football skills, no pranks"*.
 6. Go to **Feed** and swipe.
 
-> Expo Go needs the computer running `npx expo start`. To get a standalone app that doesn't, build an APK with EAS (free tier): `npx eas-cli@latest build -p android --profile preview` and install the file it gives you. iPhone standalone installs need an Apple developer account.
+> Expo Go needs the computer running `npx expo start`. To install the app for good, see the next section.
+
+## Install it as a real Android app (no computer needed afterwards)
+
+Expo's free cloud build service (EAS) turns the project into an `.apk` you install once. After that the app runs on its own, with no laptop and no server.
+
+1. Make a free account at [expo.dev/signup](https://expo.dev/signup).
+2. In the `me-tube` folder on your computer:
+   ```bash
+   git pull
+   npx eas-cli@latest login
+   npx eas-cli@latest build -p android --profile preview
+   ```
+   Answer **Yes** to the questions: create an EAS project, and generate a new Android keystore. The first one adds a `projectId` to `app.json`; that's expected (commit it if you like).
+3. The build runs in Expo's cloud. On the free plan it usually takes 10–30 minutes, depending on the queue. When it finishes, the terminal prints a link and a QR code. You can also find it at [expo.dev](https://expo.dev) → your project → **Builds**.
+4. Open that link **on your phone** and download the `.apk`. When Android asks, allow your browser to **install unknown apps**, then tap **Install**. If Play Protect warns about an unknown developer, choose **Install anyway**. That's expected for a personal app that isn't on the Play Store.
+5. Open **me-tube** from your app drawer and enter your keys in Settings again. The installed app keeps its own settings, separate from Expo Go.
+
+To ship a code change later, pull it and run the same `build` command again, then install the new `.apk` over the old one. Your settings and history are kept.
+
+iPhone: a standalone install needs a paid Apple developer account, so keep using Expo Go there.
 
 ## Getting the two keys
 

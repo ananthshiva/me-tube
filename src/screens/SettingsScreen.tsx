@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardSafe } from '../components/KeyboardSafe';
 import { createProvider } from '../llm';
 import { ProviderId, Settings } from '../settings';
 import { removeKeys } from '../storage';
@@ -63,54 +64,56 @@ export function SettingsScreen({ settings, onSave }: Props) {
     ]);
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
-      <Section title="AI agent">
-        <View style={styles.segment}>
-          {(['gemini', 'anthropic'] as ProviderId[]).map((p) => (
-            <Pressable key={p} style={[styles.segBtn, s.provider === p && styles.segOn]} onPress={() => set('provider', p)}>
-              <Text style={styles.segText}>{p === 'gemini' ? 'Gemini (free)' : 'Claude'}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {s.provider === 'gemini' ? (
-          <>
-            <Field label="Gemini API key" value={s.geminiKey} onChange={(v) => set('geminiKey', v)} secret />
-            <Field label="Model" value={s.geminiModel} onChange={(v) => set('geminiModel', v)} />
-            <Link text="Get a free key at aistudio.google.com/apikey" url="https://aistudio.google.com/apikey" />
-          </>
-        ) : (
-          <>
-            <Field label="Anthropic API key" value={s.anthropicKey} onChange={(v) => set('anthropicKey', v)} secret />
-            <Field label="Model" value={s.anthropicModel} onChange={(v) => set('anthropicModel', v)} />
-            <Link text="Get a key at console.anthropic.com" url="https://console.anthropic.com/settings/keys" />
-          </>
-        )}
-        <Button text="Test AI key" onPress={testLlm} />
-        {status.llm ? <Text style={styles.status}>{status.llm}</Text> : null}
-      </Section>
+    <KeyboardSafe style={styles.root}>
+      <ScrollView style={styles.root} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+        <Section title="AI agent">
+          <View style={styles.segment}>
+            {(['gemini', 'anthropic'] as ProviderId[]).map((p) => (
+              <Pressable key={p} style={[styles.segBtn, s.provider === p && styles.segOn]} onPress={() => set('provider', p)}>
+                <Text style={styles.segText}>{p === 'gemini' ? 'Gemini (free)' : 'Claude'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {s.provider === 'gemini' ? (
+            <>
+              <Field label="Gemini API key" value={s.geminiKey} onChange={(v) => set('geminiKey', v)} secret />
+              <Field label="Model" value={s.geminiModel} onChange={(v) => set('geminiModel', v)} />
+              <Link text="Get a free key at aistudio.google.com/apikey" url="https://aistudio.google.com/apikey" />
+            </>
+          ) : (
+            <>
+              <Field label="Anthropic API key" value={s.anthropicKey} onChange={(v) => set('anthropicKey', v)} secret />
+              <Field label="Model" value={s.anthropicModel} onChange={(v) => set('anthropicModel', v)} />
+              <Link text="Get a key at console.anthropic.com" url="https://console.anthropic.com/settings/keys" />
+            </>
+          )}
+          <Button text="Test AI key" onPress={testLlm} />
+          {status.llm ? <Text style={styles.status}>{status.llm}</Text> : null}
+        </Section>
 
-      <Section title="YouTube">
-        <Field label="YouTube Data API v3 key" value={s.youtubeKey} onChange={(v) => set('youtubeKey', v)} secret />
-        <Link text="Create one in Google Cloud Console" url="https://console.cloud.google.com/apis/library/youtube.googleapis.com" />
-        <Button text="Test YouTube key" onPress={testYt} />
-        {status.yt ? <Text style={styles.status}>{status.yt}</Text> : null}
-        <Text style={styles.status}>
-          Quota used today: {quota.toLocaleString()} / {DAILY_QUOTA.toLocaleString()} units (≈{Math.max(0, Math.floor((DAILY_QUOTA - quota) / 100))} searches left)
-        </Text>
-      </Section>
+        <Section title="YouTube">
+          <Field label="YouTube Data API v3 key" value={s.youtubeKey} onChange={(v) => set('youtubeKey', v)} secret />
+          <Link text="Create one in Google Cloud Console" url="https://console.cloud.google.com/apis/library/youtube.googleapis.com" />
+          <Button text="Test YouTube key" onPress={testYt} />
+          {status.yt ? <Text style={styles.status}>{status.yt}</Text> : null}
+          <Text style={styles.status}>
+            Quota used today: {quota.toLocaleString()} / {DAILY_QUOTA.toLocaleString()} units (≈{Math.max(0, Math.floor((DAILY_QUOTA - quota) / 100))} searches left)
+          </Text>
+        </Section>
 
-      <Section title="Feed">
-        <Field label="Longest video (seconds)" value={String(s.maxSeconds)} onChange={(v) => set('maxSeconds', Number(v.replace(/\D/g, '')) || 60)} numeric />
-        <Field label="Language code (e.g. en, hi, ta; blank = any)" value={s.language} onChange={(v) => set('language', v.trim().toLowerCase())} />
-        <Button text="Reset watch history" onPress={resetHistory} subtle />
-        {status.reset ? <Text style={styles.status}>{status.reset}</Text> : null}
-      </Section>
+        <Section title="Feed">
+          <Field label="Longest video (seconds)" value={String(s.maxSeconds)} onChange={(v) => set('maxSeconds', Number(v.replace(/\D/g, '')) || 60)} numeric />
+          <Field label="Language code (e.g. en, hi, ta; blank = any)" value={s.language} onChange={(v) => set('language', v.trim().toLowerCase())} />
+          <Button text="Reset watch history" onPress={resetHistory} subtle />
+          {status.reset ? <Text style={styles.status}>{status.reset}</Text> : null}
+        </Section>
 
-      <Pressable style={[styles.save, !dirty && { opacity: 0.4 }]} disabled={!dirty} onPress={() => onSave(s)}>
-        <Text style={styles.saveText}>{dirty ? 'Save' : 'Saved'}</Text>
-      </Pressable>
-      <Text style={styles.footnote}>Keys are stored only on this phone and sent only to Google / Anthropic.</Text>
-    </ScrollView>
+        <Pressable style={[styles.save, !dirty && { opacity: 0.4 }]} disabled={!dirty} onPress={() => onSave(s)}>
+          <Text style={styles.saveText}>{dirty ? 'Save' : 'Saved'}</Text>
+        </Pressable>
+        <Text style={styles.footnote}>Keys are stored only on this phone and sent only to Google / Anthropic.</Text>
+      </ScrollView>
+    </KeyboardSafe>
   );
 }
 

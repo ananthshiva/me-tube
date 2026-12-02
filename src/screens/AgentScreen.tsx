@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardSafe } from '../components/KeyboardSafe';
 import { chatWithAgent } from '../agent/agent';
 import { memory } from '../agent/memory';
 import { ChatMessage, Profile } from '../agent/types';
@@ -77,7 +76,7 @@ export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) 
   };
 
   return (
-    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardSafe style={styles.root}>
       <Pressable style={styles.profileCard} onPress={() => setShowProfile((s) => !s)}>
         <Text style={styles.profileTitle}>What I'm looking for {showProfile ? '▴' : '▾'}</Text>
         <Text style={styles.profileSummary} numberOfLines={showProfile ? undefined : 2}>
@@ -130,7 +129,7 @@ export function AgentScreen({ settings, chatVersion, onProfileChanged }: Props) 
           <Text style={styles.sendText}>Send</Text>
         </Pressable>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardSafe>
   );
 }
 
