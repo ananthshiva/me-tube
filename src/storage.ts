@@ -19,3 +19,8 @@ export async function removeKeys(prefix: string): Promise<void> {
   const matching = keys.filter((k) => k.startsWith(prefix));
   if (matching.length) await AsyncStorage.multiRemove(matching);
 }
+
+export async function removeWhere(match: (key: string) => boolean): Promise<void> {
+  const keys = (await AsyncStorage.getAllKeys()).filter(match);
+  if (keys.length) await AsyncStorage.multiRemove(keys);
+}

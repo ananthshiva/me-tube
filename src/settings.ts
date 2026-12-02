@@ -9,8 +9,10 @@ export interface Settings {
   anthropicKey: string;
   anthropicModel: string;
   youtubeKey: string;
-  /** Longest video (seconds) allowed in the feed. Shorts can be up to 3 minutes. */
+  /** Videos up to this long (seconds) count as Shorts and play whole. Shorts can be up to 3 minutes. */
   maxSeconds: number;
+  /** Longer videos play as a preview clip of this many seconds, with a "Watch full video" button. */
+  clipSeconds: number;
   /** Two-letter language code passed to YouTube search, e.g. "en". Empty = any. */
   language: string;
 }
@@ -24,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   anthropicModel: 'claude-haiku-5-5',
   youtubeKey: '',
   maxSeconds: 180,
+  clipSeconds: 60,
   language: 'en',
 };
 

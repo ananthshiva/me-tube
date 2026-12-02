@@ -4,6 +4,8 @@
  */
 export interface LLMProvider {
   readonly name: string;
+  /** Model that answered the last call, if the provider can fall back between models. */
+  lastModel?: string;
   /** Returns the model's raw text. Callers ask for JSON in the prompt and parse it with extractJson. */
   complete(req: LLMRequest): Promise<string>;
 }

@@ -25,7 +25,52 @@ You need a computer with [Node.js 20+](https://nodejs.org) for the first step on
 5. Go to **Agent** and describe what you want, e.g. *"cooking hacks, street food, football skills, no pranks"*.
 6. Go to **Feed** and swipe.
 
-> Expo Go needs the computer running `npx expo start`. To get a standalone app that doesn't, build an APK with EAS (free tier): `npx eas-cli@latest build -p android --profile preview` and install the file it gives you. iPhone standalone installs need an Apple developer account.
+> Expo Go needs the computer running `npx expo start`. To install the app for good, see the next section.
+
+## Install it as a real Android app (no computer needed afterwards)
+
+Expo's free cloud build service (EAS) turns the project into an `.apk` you install once. After that the app runs on its own, with no laptop and no server.
+
+1. Make a free account at [expo.dev/signup](https://expo.dev/signup).
+2. In the `me-tube` folder on your computer:
+   ```bash
+   git pull
+   npx eas-cli@latest login
+   npx eas-cli@latest build -p android --profile preview
+   ```
+   Answer **Yes** to the questions: create an EAS project, and generate a new Android keystore. The first one adds a `projectId` to `app.json`; that's expected (commit it if you like).
+3. The build runs in Expo's cloud. On the free plan it usually takes 10–30 minutes, depending on the queue. When it finishes, the terminal prints a link and a QR code. You can also find it at [expo.dev](https://expo.dev) → your project → **Builds**.
+4. Open that link **on your phone** and download the `.apk`. When Android asks, allow your browser to **install unknown apps**, then tap **Install**. If Play Protect warns about an unknown developer, choose **Install anyway**. That's expected for a personal app that isn't on the Play Store.
+5. Open **me-tube** from your app drawer and enter your keys in Settings again. The installed app keeps its own settings, separate from Expo Go.
+
+To ship a code change later, pull it and run the same `build` command again, then install the new `.apk` over the old one. Your settings and history are kept.
+
+iPhone: a standalone install needs a paid Apple developer account, so keep using Expo Go there.
+
+## Moods and full-length videos
+
+**Moods** are separate feeds. Tap **＋ Mood** at the top of the feed, give it a name and emoji, describe what you want in your own words ("calm travel, cozy cooking, nothing loud"), and choose a length:
+
+| Length | What the feed shows |
+|---|---|
+| Shorts | Only Shorts (up to *Longest Short*, default 3 min), played whole |
+| Mix | Shorts plus 4–20 minute videos |
+| Full videos | Only longer videos (4 min to 3 h) |
+
+The agent turns the description into that mood's own searches. Each mood keeps its own preferences, Agent chat and learning, so likes in *Gym* don't change *Chill*. Tap a mood to switch; the feed you left is kept, so switching back is instant. Long-press a mood to edit or delete it. The Agent tab always talks about the mood you're in.
+
+**Longer videos** play as a looping preview of the first *Preview length* seconds (default 60, in Settings). Near the end of the preview a **▶ Watch full video (X min left)** button appears, and the **⤢ Full** button works any time. Either one opens the whole video with YouTube's normal controls, picking up where the preview was. Choosing to watch in full is the strongest "more like this" signal the agent gets.
+
+Longer videos cost the same quota as Shorts. A search is 100 units whatever the length, so a *Mix* or *Full videos* mood just aims the same searches differently.
+
+## Free limits
+
+| Service | Free limit | What it means here |
+|---|---|---|
+| YouTube Data API | 10,000 units/day (search = 100, video details = 1 per 50 videos) | About 100 searches a day. Each refill uses 2 (sometimes 3), and searches are cached for 24 h, so a day's quota is a few hours of steady scrolling. Settings shows what's left. Resets at midnight Pacific (1:30 PM IST). |
+| Gemini API (AI Studio) | Per-minute and per-day request caps per model, which Google changes from time to time (see your [AI Studio rate limits](https://aistudio.google.com/)) | One ranking call per refill, one per Agent message, one per 15 reactions. When a model is busy or capped, the app retries, then switches to Flash-Lite, which has its own allowance. |
+| Expo EAS builds | A monthly number of free cloud builds (see [expo.dev/pricing](https://expo.dev/pricing)) | Only used when you build a new APK. Using the app itself costs nothing. |
+| Expo Go | Free, unlimited | Needs your computer running `npx expo start`. |
 
 ## Getting the two keys
 
@@ -35,7 +80,7 @@ You need a computer with [Node.js 20+](https://nodejs.org) for the first step on
 2. Click **Create API key** (accept the terms, let it create a project if it asks).
 3. Copy the key (starts with `AIza…`) into **Settings → AI agent → Gemini API key**.
 
-The model field defaults to `gemini-flash-latest`, which always points at Google's current Flash model. The free tier allows a limited number of requests per minute and per day, which is why the app ranks videos 30 at a time in a single call instead of one call per video.
+If Google answers "overloaded" (503) or "rate limited" (429), the app retries with backoff and then falls back to `gemini-flash-lite-latest`, which has its own free-tier capacity. The model field defaults to `gemini-flash-latest`, which always points at Google's current Flash model. The free tier allows a limited number of requests per minute and per day, which is why the app ranks videos 30 at a time in a single call instead of one call per video.
 
 ### 2. YouTube Data API v3 key (free)
 
@@ -78,7 +123,8 @@ To add another provider, implement `LLMProvider.complete()` in `src/llm/` and ad
 | `src/llm/` | `LLMProvider` interface, Gemini (REST) and Claude (Messages API over fetch) providers |
 | `src/youtube/` | Data API calls, 24h search cache, video detail cache, daily quota counter |
 | `src/agent/agent.ts` | The three prompts: chat → profile, batch ranking, refine-from-feedback |
-| `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue) |
+| `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue), mood setup |
+| `src/agent/moods.ts` | Mood list, active mood; per-mood memory lives in `memory.ts` |
 | `src/agent/scoring.ts` | Pure scoring helpers (skip detection, affinity, keyword fallback) |
 | `src/components/ShortPlayer.tsx` | YouTube IFrame player in a WebView |
 | `src/screens/` | Feed (vertical swipe), Agent (chat + profile), Settings (keys, quota) |
