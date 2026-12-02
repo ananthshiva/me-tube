@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { affinityBonus, classifyView, finalScore, heuristicScore, isAvoided, likedChannels, pickQueries } from '../src/agent/scoring';
@@ -86,4 +87,20 @@ test('GeminiProvider sends key in header and asks for JSON', async () => {
   const body = JSON.parse(String(calls[0].init.body));
   assert.equal(body.generationConfig.responseMimeType, 'application/json');
   assert.equal(body.systemInstruction.parts[0].text, 's');
+});
+
+test('AnthropicProvider calls the Messages API with fetch', async () => {
+  const { AnthropicProvider } = await import('../src/llm/anthropic');
+  const calls: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok":1}' }] }), { status: 200 });
+  }) as typeof fetch;
+  const out = await new AnthropicProvider('KEY', 'claude-haiku-5-5').complete({ system: 's', prompt: 'p', json: true });
+  assert.equal(out, '{"ok":1}');
+  assert.equal(calls[0].url, 'https://api.anthropic.com/v1/messages');
+  const h = calls[0].init.headers as Record<string, string>;
+  assert.equal(h['x-api-key'], 'KEY');
+  assert.equal(h['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(JSON.parse(String(calls[0].init.body)).model, 'claude-haiku-5-5');
 });

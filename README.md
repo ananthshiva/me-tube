@@ -75,7 +75,7 @@ To add another provider, implement `LLMProvider.complete()` in `src/llm/` and ad
 
 | Path | What it does |
 |---|---|
-| `src/llm/` | `LLMProvider` interface, Gemini (REST) and Claude (official SDK) providers |
+| `src/llm/` | `LLMProvider` interface, Gemini (REST) and Claude (Messages API over fetch) providers |
 | `src/youtube/` | Data API calls, 24h search cache, video detail cache, daily quota counter |
 | `src/agent/agent.ts` | The three prompts: chat → profile, batch ranking, refine-from-feedback |
 | `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue) |
