@@ -104,3 +104,61 @@ test('AnthropicProvider calls the Messages API with fetch', async () => {
   assert.equal(h['anthropic-dangerous-direct-browser-access'], 'true');
   assert.equal(JSON.parse(String(calls[0].init.body)).model, 'claude-haiku-5-5');
 });
+
+function geminiFetch(script: { status: number; body?: unknown }[], seen: string[]) {
+  let i = 0;
+  globalThis.fetch = (async (url: string) => {
+    seen.push(String(url).match(/models\/([^:]+):/)![1]);
+    const step = script[Math.min(i++, script.length - 1)];
+    const body = step.body ?? (step.status === 200 ? { candidates: [{ content: { parts: [{ text: 'ok' }] } }] } : { error: { message: 'busy' } });
+    return new Response(JSON.stringify(body), { status: step.status });
+  }) as typeof fetch;
+}
+const noSleep = async () => {};
+
+test('Gemini retries a 503 on the same model, then succeeds', async () => {
+  const { GeminiProvider, resetGeminiCooldowns } = await import('../src/llm/gemini');
+  resetGeminiCooldowns();
+  const seen: string[] = [];
+  geminiFetch([{ status: 503 }, { status: 503 }, { status: 200 }], seen);
+  const p = new GeminiProvider('K', 'gemini-flash-latest', noSleep);
+  assert.equal(await p.complete({ system: 's', prompt: 'p' }), 'ok');
+  assert.deepEqual(seen, ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-latest']);
+  assert.equal(p.lastModel, 'gemini-flash-latest');
+});
+
+test('Gemini falls back to the lite model when the main one stays overloaded', async () => {
+  const { GeminiProvider, resetGeminiCooldowns } = await import('../src/llm/gemini');
+  resetGeminiCooldowns();
+  const seen: string[] = [];
+  geminiFetch([{ status: 503 }, { status: 503 }, { status: 503 }, { status: 200 }], seen);
+  const p = new GeminiProvider('K', 'gemini-flash-latest', noSleep);
+  assert.equal(await p.complete({ system: 's', prompt: 'p' }), 'ok');
+  assert.equal(seen[3], 'gemini-flash-lite-latest');
+  assert.equal(p.lastModel, 'gemini-flash-lite-latest');
+
+  // The overloaded model is skipped on the next call instead of being retried again.
+  const seen2: string[] = [];
+  geminiFetch([{ status: 200 }], seen2);
+  await p.complete({ system: 's', prompt: 'p' });
+  assert.deepEqual(seen2, ['gemini-flash-lite-latest']);
+});
+
+test('Gemini skips straight to the next model when quota wait is long', async () => {
+  const { GeminiProvider, resetGeminiCooldowns } = await import('../src/llm/gemini');
+  resetGeminiCooldowns();
+  const seen: string[] = [];
+  const quota = { error: { message: 'quota', details: [{ retryDelay: '45s' }] } };
+  geminiFetch([{ status: 429, body: quota }, { status: 200 }], seen);
+  await new GeminiProvider('K', 'gemini-flash-latest', noSleep).complete({ system: 's', prompt: 'p' });
+  assert.deepEqual(seen, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
+});
+
+test('Gemini does not retry a bad key', async () => {
+  const { GeminiProvider, resetGeminiCooldowns } = await import('../src/llm/gemini');
+  resetGeminiCooldowns();
+  const seen: string[] = [];
+  geminiFetch([{ status: 400, body: { error: { message: 'API key not valid' } } }], seen);
+  await assert.rejects(new GeminiProvider('K', 'gemini-flash-latest', noSleep).complete({ system: 's', prompt: 'p' }), /API key not valid/);
+  assert.equal(seen.length, 1);
+});

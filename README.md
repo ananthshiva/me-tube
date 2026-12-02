@@ -35,7 +35,7 @@ You need a computer with [Node.js 20+](https://nodejs.org) for the first step on
 2. Click **Create API key** (accept the terms, let it create a project if it asks).
 3. Copy the key (starts with `AIza…`) into **Settings → AI agent → Gemini API key**.
 
-The model field defaults to `gemini-flash-latest`, which always points at Google's current Flash model. The free tier allows a limited number of requests per minute and per day, which is why the app ranks videos 30 at a time in a single call instead of one call per video.
+If Google answers "overloaded" (503) or "rate limited" (429), the app retries with backoff and then falls back to `gemini-flash-lite-latest`, which has its own free-tier capacity. The model field defaults to `gemini-flash-latest`, which always points at Google's current Flash model. The free tier allows a limited number of requests per minute and per day, which is why the app ranks videos 30 at a time in a single call instead of one call per video.
 
 ### 2. YouTube Data API v3 key (free)
 

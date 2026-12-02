@@ -31,7 +31,7 @@ export function SettingsScreen({ settings, onSave }: Props) {
     setStatus((x) => ({ ...x, llm: 'Testing…' }));
     try {
       const out = await llm.complete({ system: 'Reply with the single word OK.', prompt: 'ping', maxTokens: 50 });
-      setStatus((x) => ({ ...x, llm: `Works ✓ (${llm.name} said "${out.trim().slice(0, 20)}")` }));
+      setStatus((x) => ({ ...x, llm: `Works ✓ (${llm.lastModel ?? llm.name} said "${out.trim().slice(0, 20)}")` }));
     } catch (e) {
       setStatus((x) => ({ ...x, llm: `Failed: ${(e as Error).message}` }));
     }
