@@ -95,20 +95,32 @@ The free quota is 10,000 units a day. A search costs 100, so that's about **100 
 ## How the agent works
 
 ```
-You (chat) ──► Agent (LLM) ──► Profile: summary, search queries, favourite channels, avoid-list
-                                    │
-Feed needs more ──► pick 2 queries (rotating) + a channel you keep liking
-                ──► YouTube search (videoDuration=short, embeddable; cached 24h)
-                ──► video details (real duration ≤ 3 min, not seen before, not on avoid-list)
-                ──► ONE LLM call scores the batch 0–10 from title / description / channel
-                ──► + channel affinity learned from your reactions ──► queue
-                                    │
-You react: ♥ like · ✕ less like this · swipe away fast (skip) · watch
-                ──► channel affinity updates instantly
-                ──► every 15 reactions, the LLM rewrites the profile and leaves you a note in the Agent chat
+You (chat / mood description) ──► Agent (LLM) ──► mood profile: summary, specific search queries
+                                                   (with -exclusions), favourite channels, avoid-list
+Feed needs more:
+  1. Channel pool   new uploads from channels this mood's likes/full-watches favour
+                    (free RSS feed, or 1 unit via the uploads playlist)
+  2. Discovery      1–2 searches from the mood's best-performing queries
+                    (only 1 if the channel pool already gave 20+ fresh videos)
+                    cached unseen results first ─► next page ─► "only newer than last time"
+  3. Filter (free)  already seen · wrong length · avoid-list · disliked channels · spam · duplicate titles
+  4. Rank           top 30 by keyword + channel score ─► ONE LLM call scores them 0–10 ─► queue
+  5. Learn          per-query yield (kept / returned): weak queries drop out of rotation
+
+You react: ♥ like · ✕ less like this · swipe away fast (skip) · watch · watch full
+  ─► channel affinity updates instantly
+  ─► every 15 reactions (sooner if half the queries are weak), the LLM rewrites the mood's
+     queries from the new reactions + query yields, and leaves a note in the Agent chat
 ```
 
 If the LLM is rate-limited or unavailable, ranking falls back to keyword matching so the feed keeps working.
+
+### Watch history, and what the AI sees
+
+- **Seen videos** are a list of video IDs on the phone (up to 10,000, about 110 KB), shared by all moods. Every result is checked against it *before* ranking, so a repeat never costs an AI call. Videos that were filtered out or ranked low are marked seen too, so they're never fetched again.
+- **Searches don't re-fetch what you've seen**: each search's unseen results are kept on the phone and used up first. After that the app continues to the next page instead of repeating page 1. When every page is used, it asks YouTube only for videos uploaded since the last search.
+- **Reactions** (like, skip, watch, full) are kept per mood, up to the last 200. The AI never gets this list. Each update sends only the reactions since the previous update (at most 30, one short line each), plus each query's kept rate. The AI then folds them into the mood's profile.
+- **Every AI call stays small**: ranking sends the mood's 1–3 sentence summary, the avoid-list, the names of up to 15 liked/disliked channels, and 30 short video entries. Its size doesn't grow with how much you've watched.
 
 ## Switching to Claude later
 

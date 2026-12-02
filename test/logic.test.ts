@@ -186,3 +186,60 @@ test('watching a full video is the strongest positive signal', async () => {
   const { AFFINITY_DELTA } = await import('../src/agent/scoring');
   assert.ok(AFFINITY_DELTA.full > AFFINITY_DELTA.like);
 });
+
+test('planSearch: cache first, then next page, then only newer uploads', async () => {
+  const { planSearch, MIN_UNSEEN } = await import('../src/youtube/plan');
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  assert.deepEqual(planSearch(null, 0, now), { kind: 'fresh' });
+  const c = { ids: [], nextPageToken: 'TOKEN', fetchedAt: now - 3600_000 };
+  assert.deepEqual(planSearch(c, MIN_UNSEEN, now), { kind: 'cache' });
+  assert.deepEqual(planSearch(c, 2, now), { kind: 'next', pageToken: 'TOKEN' });
+  const exhausted = { ids: [], fetchedAt: now - 3600_000 };
+  assert.deepEqual(planSearch(exhausted, 0, now), { kind: 'none' });
+  assert.deepEqual(planSearch(exhausted, 3, now), { kind: 'cache' });
+  const old = { ids: [], fetchedAt: now - 3 * 24 * 3600_000 };
+  const p = planSearch(old, 0, now);
+  assert.equal(p.kind, 'fresh');
+  assert.equal((p as { publishedAfter?: string }).publishedAfter, new Date(old.fetchedAt - 3600_000).toISOString());
+});
+
+test('weak queries are retired from rotation', async () => {
+  const { isWeak, recordYield, pickQueries } = await import('../src/agent/scoring');
+  let st = recordYield({}, 'bad query', true, 20, 1);
+  assert.equal(isWeak(st['bad query']), false); // one search isn't a fair chance
+  st = recordYield(st, 'bad query', true, 20, 1);
+  assert.equal(isWeak(st['bad query']), true);
+  st = recordYield(st, 'good query', true, 25, 12);
+  st = recordYield(st, 'good query', true, 25, 10);
+  assert.equal(isWeak(st['good query']), false);
+  const p = { ...EMPTY_PROFILE, queries: ['bad query', 'good query', 'new query'] };
+  assert.deepEqual(pickQueries(p, 0, 2, st), ['good query', 'new query']);
+  // If everything is weak, still search rather than stall.
+  const allBad = { ...EMPTY_PROFILE, queries: ['bad query'] };
+  assert.deepEqual(pickQueries(allBad, 0, 2, st), ['bad query']);
+});
+
+test('prefilter drops disliked channels, spam, avoided topics and duplicate titles, best first', async () => {
+  const { prefilter } = await import('../src/agent/scoring');
+  const vids = [
+    video({ id: 'a', title: 'Random vlog', channelId: 'x', channelTitle: 'X' }),
+    video({ id: 'b', title: 'Crispy street food in Bangkok #shorts' }),
+    video({ id: 'c', title: 'Crispy street food in Bangkok', channelId: 'reup' }),
+    video({ id: 'd', title: 'FREE ROBUX giveaway' }),
+    video({ id: 'e', title: 'Funny prank on dad' }),
+    video({ id: 'f', title: 'Street food', channelId: 'hated' }),
+  ];
+  const out = prefilter(vids, profile, { hated: { title: 'H', score: -5 } }).map((v) => v.id);
+  assert.deepEqual(out, ['b', 'a']);
+});
+
+test('moodChannels comes from this mood’s likes and full watches', async () => {
+  const { moodChannels } = await import('../src/agent/scoring');
+  const ev = [
+    { channelId: 'a', action: 'like' as const },
+    { channelId: 'b', action: 'full' as const },
+    { channelId: 'c', action: 'skip' as const },
+    { channelId: 'a', action: 'watch' as const },
+  ];
+  assert.deepEqual(moodChannels(ev), ['b', 'a']);
+});
