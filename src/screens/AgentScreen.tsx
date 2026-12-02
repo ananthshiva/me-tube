@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { KeyboardSafe } from '../components/KeyboardSafe';
 import { chatWithAgent } from '../agent/agent';
@@ -40,6 +41,7 @@ export function AgentScreen({ settings, mood, chatVersion, onProfileChanged }: P
   const [busy, setBusy] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  const { height } = useWindowDimensions();
 
   useEffect(() => {
     memory.chat(mood.id).then(setChat);
@@ -79,21 +81,32 @@ export function AgentScreen({ settings, mood, chatVersion, onProfileChanged }: P
 
   return (
     <KeyboardSafe style={styles.root}>
-      <Pressable style={styles.profileCard} onPress={() => setShowProfile((s) => !s)}>
-        <Text style={styles.profileTitle}>
-          {mood.emoji} {mood.name}: what I'm looking for {showProfile ? '▴' : '▾'}
-        </Text>
-        <Text style={styles.profileSummary} numberOfLines={showProfile ? undefined : 2}>
-          {profile?.summary || 'Nothing yet. Tell me what you like to watch.'}
-        </Text>
-        {showProfile && profile ? (
-          <ScrollView style={{ maxHeight: 220 }}>
-            <Chips label="Searches" items={profile.queries} />
-            <Chips label="Channels" items={profile.favoriteChannels} />
-            <Chips label="Avoiding" items={profile.avoid} />
+      {/* Only the header toggles; the body is a plain ScrollView so it can scroll
+          (inside a Pressable, Android hands the drag to the press handler instead). */}
+      <View style={styles.profileCard}>
+        <Pressable onPress={() => setShowProfile((s) => !s)} hitSlop={8}>
+          <Text style={styles.profileTitle}>
+            {mood.emoji} {mood.name}: what I'm looking for {showProfile ? '▴' : '▾'}
+          </Text>
+          {!showProfile ? (
+            <Text style={styles.profileSummary} numberOfLines={2}>
+              {profile?.summary || 'Nothing yet. Tell me what you like to watch.'}
+            </Text>
+          ) : null}
+        </Pressable>
+        {showProfile ? (
+          <ScrollView style={{ maxHeight: height * 0.45 }} nestedScrollEnabled showsVerticalScrollIndicator persistentScrollbar>
+            <Text style={styles.profileSummary}>{profile?.summary || 'Nothing yet. Tell me what you like to watch.'}</Text>
+            {profile ? (
+              <>
+                <Chips label="Searches" items={profile.queries} />
+                <Chips label="Channels" items={profile.favoriteChannels} />
+                <Chips label="Avoiding" items={profile.avoid} />
+              </>
+            ) : null}
           </ScrollView>
         ) : null}
-      </Pressable>
+      </View>
 
       <FlatList
         ref={listRef}
