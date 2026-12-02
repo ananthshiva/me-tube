@@ -1,3 +1,89 @@
 # me-tube
 
-Personal AI-curated YouTube Shorts app.
+A personal YouTube Shorts app whose feed is picked by an AI agent. You tell the agent what you like in plain words, it turns that into YouTube searches, ranks what comes back, and learns from your likes, skips and watch time.
+
+- **No server.** The phone calls YouTube and the AI directly with your own keys.
+- **AI: Gemini (free) for now**, Claude later. The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
+- **Playback uses YouTube's official IFrame player**, so videos play the way YouTube allows embeds to play.
+- Personal use only. Keys stay on your phone.
+
+## Run it on your phone (about 10 minutes)
+
+You need a computer with [Node.js 20+](https://nodejs.org) for the first step only, to serve the app to your phone while you try it.
+
+1. Install **Expo Go** on your phone: [Android](https://play.google.com/store/apps/details?id=host.exp.exponent) · [iPhone](https://apps.apple.com/app/expo-go/id982107779).
+2. On the computer:
+   ```bash
+   git clone https://github.com/ananthshiva/me-tube
+   cd me-tube
+   npm install
+   npx expo start
+   ```
+3. A QR code appears. **Android:** scan it from Expo Go. **iPhone:** scan it with the Camera app.
+   If the phone and computer are on different networks, run `npx expo start --tunnel` instead.
+4. The app opens on **Settings**. Paste the two keys below, tap **Test** on each, then **Save**.
+5. Go to **Agent** and describe what you want, e.g. *"cooking hacks, street food, football skills, no pranks"*.
+6. Go to **Feed** and swipe.
+
+> Expo Go needs the computer running `npx expo start`. To get a standalone app that doesn't, build an APK with EAS (free tier): `npx eas-cli@latest build -p android --profile preview` and install the file it gives you. iPhone standalone installs need an Apple developer account.
+
+## Getting the two keys
+
+### 1. Gemini API key (free)
+
+1. Go to **[aistudio.google.com/apikey](https://aistudio.google.com/apikey)** and sign in with a Google account.
+2. Click **Create API key** (accept the terms, let it create a project if it asks).
+3. Copy the key (starts with `AIza…`) into **Settings → AI agent → Gemini API key**.
+
+The model field defaults to `gemini-flash-latest`, which always points at Google's current Flash model. The free tier allows a limited number of requests per minute and per day, which is why the app ranks videos 30 at a time in a single call instead of one call per video.
+
+### 2. YouTube Data API v3 key (free)
+
+1. Go to **[console.cloud.google.com](https://console.cloud.google.com/)** and create a project (or reuse the one AI Studio made).
+2. Open **[YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com)** and click **Enable**.
+3. Go to **APIs & Services → Credentials → Create credentials → API key**.
+4. Recommended: click the key, under **API restrictions** choose *Restrict key* and tick only **YouTube Data API v3**. Leave *Application restrictions* on **None** (an Android/iOS app restriction would block Expo Go).
+5. Paste it into **Settings → YouTube**.
+
+The free quota is 10,000 units a day. A search costs 100, so that's about **100 searches a day**. The app caches every search on the phone for 24 hours, pages deeper into cached searches before spending a new one, and shows today's usage in Settings. Quota resets at midnight Pacific time.
+
+## How the agent works
+
+```
+You (chat) ──► Agent (LLM) ──► Profile: summary, search queries, favourite channels, avoid-list
+                                    │
+Feed needs more ──► pick 2 queries (rotating) + a channel you keep liking
+                ──► YouTube search (videoDuration=short, embeddable; cached 24h)
+                ──► video details (real duration ≤ 3 min, not seen before, not on avoid-list)
+                ──► ONE LLM call scores the batch 0–10 from title / description / channel
+                ──► + channel affinity learned from your reactions ──► queue
+                                    │
+You react: ♥ like · ✕ less like this · swipe away fast (skip) · watch
+                ──► channel affinity updates instantly
+                ──► every 15 reactions, the LLM rewrites the profile and leaves you a note in the Agent chat
+```
+
+If the LLM is rate-limited or unavailable, ranking falls back to keyword matching so the feed keeps working.
+
+## Switching to Claude later
+
+Settings → AI agent → **Claude**, paste an Anthropic key from [console.anthropic.com](https://console.anthropic.com/settings/keys). The model defaults to `claude-haiku-5-5`. Nothing else changes: both providers implement `src/llm/types.ts`.
+
+To add another provider, implement `LLMProvider.complete()` in `src/llm/` and add a case to `createProvider()` in `src/llm/index.ts`.
+
+## Code map
+
+| Path | What it does |
+|---|---|
+| `src/llm/` | `LLMProvider` interface, Gemini (REST) and Claude (official SDK) providers |
+| `src/youtube/` | Data API calls, 24h search cache, video detail cache, daily quota counter |
+| `src/agent/agent.ts` | The three prompts: chat → profile, batch ranking, refine-from-feedback |
+| `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue) |
+| `src/agent/scoring.ts` | Pure scoring helpers (skip detection, affinity, keyword fallback) |
+| `src/components/ShortPlayer.tsx` | YouTube IFrame player in a WebView |
+| `src/screens/` | Feed (vertical swipe), Agent (chat + profile), Settings (keys, quota) |
+
+```bash
+npm test           # unit tests for the pure logic
+npm run typecheck  # TypeScript
+```
