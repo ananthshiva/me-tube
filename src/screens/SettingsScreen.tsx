@@ -111,6 +111,7 @@ export function SettingsScreen({ settings, onSave }: Props) {
             numeric
           />
           <Field label="Language code (e.g. en, hi, ta; blank = any)" value={s.language} onChange={(v) => set('language', v.trim().toLowerCase())} />
+          <Field label="Country code (e.g. IN, US; blank = any)" value={s.region} onChange={(v) => set('region', v.trim().toUpperCase().slice(0, 2))} />
           <Button text="Reset watch history" onPress={resetHistory} subtle />
           {status.reset ? <Text style={styles.status}>{status.reset}</Text> : null}
         </Section>

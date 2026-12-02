@@ -1,10 +1,10 @@
 import { loadJSON, saveJSON } from '../storage';
 import { parseDuration } from './duration';
+import { CachedSearch, planSearch } from './plan';
 import { addQuota, canSpend, SEARCH_COST } from './quota';
 import { Video } from './types';
 
 const BASE = 'https://www.googleapis.com/youtube/v3';
-const SEARCH_TTL_MS = 24 * 3600_000;
 
 export class QuotaExhaustedError extends Error {
   constructor() {
@@ -32,41 +32,42 @@ export interface SearchQuery {
   q?: string;
   channelId?: string;
   language?: string;
+  /** Two-letter country code: only videos viewable there. */
+  region?: string;
   duration?: DurationBucket;
 }
 
-interface CachedSearch {
-  ids: string[];
-  nextPageToken?: string;
-  fetchedAt: number;
-}
-
 function cacheKey(s: SearchQuery) {
-  return `yt:search:${s.channelId ?? ''}|${(s.q ?? '').toLowerCase()}|${s.language ?? ''}|${s.duration ?? 'short'}`;
+  return `yt:search:${s.channelId ?? ''}|${(s.q ?? '').toLowerCase()}|${s.language ?? ''}|${s.region ?? ''}|${s.duration ?? 'short'}`;
 }
 
 /**
- * Returns video ids for a query, using a 24h on-phone cache so we spend as few
- * 100-unit searches as possible. If every cached id has already been seen, it
- * fetches the next page instead of repeating the first one.
+ * Returns unseen video ids for a query, spending a 100-unit search only when needed:
+ * - unseen results already cached on the phone are used first (free, no expiry)
+ * - when they run out, it continues to the next page rather than re-fetching page 1,
+ *   which would mostly be videos you've already seen
+ * - when every page is used up, a new search asks only for videos uploaded since last time
  */
-export async function searchShorts(s: SearchQuery, key: string, seen: Set<string>): Promise<string[]> {
+export async function searchShorts(s: SearchQuery, key: string, seen: Set<string>): Promise<{ ids: string[]; searched: boolean }> {
   const ck = cacheKey(s);
   const cached = await loadJSON<CachedSearch | null>(ck, null);
-  const fresh = cached && Date.now() - cached.fetchedAt < SEARCH_TTL_MS;
   const unseen = cached ? cached.ids.filter((id) => !seen.has(id)) : [];
-  if (fresh && unseen.length) return unseen;
-
-  const pageToken = fresh && cached?.nextPageToken ? cached.nextPageToken : undefined;
-  if (fresh && !pageToken) return [];
-  if (!(await canSpend(SEARCH_COST))) throw new QuotaExhaustedError();
+  const plan = planSearch(cached, unseen.length);
+  if (plan.kind === 'cache') return { ids: unseen, searched: false };
+  if (plan.kind === 'none') return { ids: [], searched: false };
+  if (!(await canSpend(SEARCH_COST))) {
+    if (unseen.length) return { ids: unseen, searched: false };
+    throw new QuotaExhaustedError();
+  }
 
   const params: Record<string, string> = {
     part: 'id',
     type: 'video',
     videoDuration: s.duration ?? 'short', // we filter further by real duration
-    videoEmbeddable: 'true',
+    videoEmbeddable: 'true', // only videos that can play inside the app
+    videoSyndicated: 'true', // only videos allowed to play outside youtube.com
     maxResults: '50',
+    fields: 'nextPageToken,items/id/videoId', // smaller responses (quota is the same)
   };
   if (s.q) params.q = s.q;
   if (s.channelId) {
@@ -74,16 +75,64 @@ export async function searchShorts(s: SearchQuery, key: string, seen: Set<string
     params.order = 'date';
   }
   if (s.language) params.relevanceLanguage = s.language;
-  if (pageToken) params.pageToken = pageToken;
+  if (s.region) params.regionCode = s.region;
+  if (plan.kind === 'next') params.pageToken = plan.pageToken;
+  if (plan.kind === 'fresh' && plan.publishedAfter) params.publishedAfter = plan.publishedAfter;
 
   await addQuota(SEARCH_COST);
-  const data = await get('search', params, key);
+  let data: any;
+  try {
+    data = await get('search', params, key);
+  } catch (e) {
+    // Old page tokens can expire; fall back to "anything new since last time".
+    if (plan.kind !== 'next' || e instanceof QuotaExhaustedError) throw e;
+    delete params.pageToken;
+    params.publishedAfter = new Date((cached?.fetchedAt ?? Date.now()) - 3600_000).toISOString();
+    await addQuota(SEARCH_COST);
+    data = await get('search', params, key);
+  }
   const ids: string[] = (data.items ?? []).map((it: any) => it.id?.videoId).filter(Boolean);
-  await saveJSON(ck, {
-    ids: [...(pageToken && cached ? cached.ids : []), ...ids],
-    nextPageToken: data.nextPageToken,
-    fetchedAt: pageToken && cached ? cached.fetchedAt : Date.now(),
-  } satisfies CachedSearch);
+  // Keep only ids not yet seen so the cache stays small; remember where to continue.
+  const keep = Array.from(new Set([...unseen, ...ids])).filter((id) => !seen.has(id));
+  await saveJSON(ck, { ids: keep, nextPageToken: data.nextPageToken, fetchedAt: Date.now() } satisfies CachedSearch);
+  return { ids: keep, searched: true };
+}
+
+/** Latest uploads of a channel from its public RSS feed (about 15 videos). Costs no quota. */
+async function channelRss(channelId: string): Promise<string[]> {
+  const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`);
+  if (!res.ok) throw new Error(`RSS ${res.status}`);
+  const xml = await res.text();
+  return Array.from(xml.matchAll(/<yt:videoId>([\w-]{11})<\/yt:videoId>/g), (m) => m[1]);
+}
+
+const UPLOADS_TTL_MS = 6 * 3600_000;
+
+/**
+ * A channel's recent uploads, for channels you keep liking. Tries the free RSS feed first,
+ * then the uploads playlist (1 quota unit for 50 videos) — both far cheaper than a 100-unit search.
+ */
+export async function channelUploads(channelId: string, key: string, seen: Set<string>): Promise<string[]> {
+  const ck = `yt:uploads:${channelId}`;
+  const cached = await loadJSON<{ ids: string[]; fetchedAt: number } | null>(ck, null);
+  if (cached && Date.now() - cached.fetchedAt < UPLOADS_TTL_MS) return cached.ids.filter((id) => !seen.has(id));
+
+  let ids: string[] = [];
+  try {
+    ids = await channelRss(channelId);
+  } catch {
+    // fall through to the API
+  }
+  if (!ids.length && channelId.startsWith('UC')) {
+    await addQuota(1);
+    const data = await get(
+      'playlistItems',
+      { part: 'contentDetails', playlistId: `UU${channelId.slice(2)}`, maxResults: '50', fields: 'items/contentDetails/videoId' },
+      key,
+    );
+    ids = (data.items ?? []).map((it: any) => it.contentDetails?.videoId).filter(Boolean);
+  }
+  await saveJSON(ck, { ids, fetchedAt: Date.now() });
   return ids.filter((id) => !seen.has(id));
 }
 

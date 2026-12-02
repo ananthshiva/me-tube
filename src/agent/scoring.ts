@@ -43,16 +43,79 @@ export function finalScore(v: Video, profile: Profile, affinity: ChannelAffinity
   return base + affinityBonus(v, affinity);
 }
 
+/** How well a search query has worked for a mood. */
+export interface QueryStat {
+  searches: number;
+  /** Videos the query brought in that passed the length/seen filters. */
+  returned: number;
+  /** Of those, how many the ranking kept for the feed. */
+  kept: number;
+}
+export type QueryStats = Record<string, QueryStat>;
+
+/** A query is weak once it has had a fair chance and still rarely produces videos the ranking keeps. */
+export function isWeak(stat: QueryStat | undefined): boolean {
+  if (!stat || stat.searches < 2 || stat.returned < 10) return false;
+  return stat.kept / stat.returned < 0.15;
+}
+
+export function recordYield(stats: QueryStats, query: string, searched: boolean, returned: number, kept: number): QueryStats {
+  const cur = stats[query] ?? { searches: 0, returned: 0, kept: 0 };
+  return { ...stats, [query]: { searches: cur.searches + (searched ? 1 : 0), returned: cur.returned + returned, kept: cur.kept + kept } };
+}
+
+/** Drop stats for queries the profile no longer has. */
+export function pruneStats(stats: QueryStats, queries: string[]): QueryStats {
+  return Object.fromEntries(Object.entries(stats).filter(([q]) => queries.includes(q)));
+}
+
 /**
- * Picks the next searches to run, rotating through profile queries and favourite channels.
+ * Picks the next searches to run, rotating through profile queries and favourite channels,
+ * skipping queries that keep producing poor results (unless every query is weak).
  * `cursor` is a persisted counter so each refill explores different queries.
  */
-export function pickQueries(profile: Profile, cursor: number, n: number): string[] {
+export function pickQueries(profile: Profile, cursor: number, n: number, stats: QueryStats = {}): string[] {
   const all = [...profile.queries, ...profile.favoriteChannels.map((c) => `${c} shorts`)].filter((q) => q.trim());
-  if (!all.length) return [];
+  const strong = all.filter((q) => !isWeak(stats[q]));
+  const pool = strong.length ? strong : all;
+  if (!pool.length) return [];
   const out: string[] = [];
-  for (let i = 0; i < Math.min(n, all.length); i++) out.push(all[(cursor + i) % all.length]);
+  for (let i = 0; i < Math.min(n, pool.length); i++) out.push(pool[(cursor + i) % pool.length]);
   return out;
+}
+
+const SPAM = /(free\s+(robux|vbucks|diamonds|gift\s*cards?)|giveaway|subscribe\s+to\s+win|\bhack(ed)?\s+(apk|mod)\b|earn\s+\$?\d+\s*(per|a)\s*day)/i;
+const norm = (t: string) => t.toLowerCase().replace(/#\w+/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * Free filter run before the AI sees anything: drops videos from channels you clearly dislike,
+ * topics on your avoid list, obvious spam, and re-uploads of a title already in the batch.
+ * What's left is ordered by keyword match + channel affinity, so the AI ranks the most
+ * promising ones first.
+ */
+export function prefilter(videos: Video[], profile: Profile, affinity: ChannelAffinity): Video[] {
+  const titles = new Set<string>();
+  const out: { v: Video; pre: number }[] = [];
+  for (const v of videos) {
+    if ((affinity[v.channelId]?.score ?? 0) <= -3) continue;
+    if (isAvoided(v, profile)) continue;
+    if (SPAM.test(v.title)) continue;
+    const t = norm(v.title);
+    if (t && titles.has(t)) continue;
+    titles.add(t);
+    out.push({ v, pre: heuristicScore(v, profile) + affinityBonus(v, affinity) });
+  }
+  return out.sort((a, b) => b.pre - a.pre).map((x) => x.v);
+}
+
+/** Channels this mood's reactions show you like, strongest first (likes and full watches count most). */
+export function moodChannels(events: { channelId: string; action: FeedbackAction }[], min = 2): string[] {
+  const score: Record<string, number> = {};
+  for (const e of events) score[e.channelId] = (score[e.channelId] ?? 0) + AFFINITY_DELTA[e.action];
+  return Object.entries(score)
+    .filter(([id, s]) => id && s >= min)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id]) => id);
 }
 
 /** Top channels by learned affinity, used to search channels you keep liking. */

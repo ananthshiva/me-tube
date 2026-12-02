@@ -1,7 +1,17 @@
 import { loadJSON, saveJSON } from '../storage';
 import { DEFAULT_MOOD_ID } from './moods';
-import { AFFINITY_DELTA } from './scoring';
+import { AFFINITY_DELTA, QueryStats } from './scoring';
 import { ChannelAffinity, ChatMessage, EMPTY_PROFILE, FeedbackEvent, Profile } from './types';
+
+/**
+ * Watch history is kept small on purpose:
+ * - "seen" is just video ids (11 chars each), capped at SEEN_CAP, shared by all moods. It is only
+ *   used on the phone to drop repeats before anything reaches the AI.
+ * - reactions are capped at EVENTS_CAP per mood. The AI never sees this list; it only sees the
+ *   reactions since its last profile update (at most ~30), and then folds them into the profile.
+ */
+const SEEN_CAP = 10_000;
+const EVENTS_CAP = 200;
 
 /** Per-mood keys. The default mood falls back to the keys used before moods existed. */
 const k = (mood: string, name: string) => `mood:${mood}:${name}`;
@@ -32,13 +42,13 @@ export const memory = {
   async markSeen(ids: string[]) {
     const s = await loadJSON<string[]>('agent:seen', []);
     const merged = Array.from(new Set([...s, ...ids]));
-    await saveJSON('agent:seen', merged.slice(-5000));
+    await saveJSON('agent:seen', merged.slice(-SEEN_CAP));
   },
 
   async recordEvent(mood: string, e: FeedbackEvent) {
     const events = await memory.events(mood);
     events.push(e);
-    await saveJSON(k(mood, 'events'), events.slice(-300));
+    await saveJSON(k(mood, 'events'), events.slice(-EVENTS_CAP));
 
     const aff = await memory.affinity();
     const cur = aff[e.channelId] ?? { title: e.channelTitle, score: 0 };
@@ -51,6 +61,9 @@ export const memory = {
 
   eventsSinceRefine: (mood: string) => loadMood<number>(mood, 'sinceRefine', 'agent:eventsSinceRefine', 0),
   resetRefineCounter: (mood: string) => saveJSON(k(mood, 'sinceRefine'), 0),
+
+  queryStats: (mood: string) => loadJSON<QueryStats>(k(mood, 'queryStats'), {}),
+  saveQueryStats: (mood: string, st: QueryStats) => saveJSON(k(mood, 'queryStats'), st),
 
   cursor: (mood: string) => loadMood<number>(mood, 'cursor', 'agent:queryCursor', 0),
   saveCursor: (mood: string, n: number) => saveJSON(k(mood, 'cursor'), n),

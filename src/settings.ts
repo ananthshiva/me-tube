@@ -15,6 +15,8 @@ export interface Settings {
   clipSeconds: number;
   /** Two-letter language code passed to YouTube search, e.g. "en". Empty = any. */
   language: string;
+  /** Two-letter country code for YouTube search, e.g. "IN". Only videos viewable there. Empty = any. */
+  region: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxSeconds: 180,
   clipSeconds: 60,
   language: 'en',
+  region: '',
 };
 
 const KEY = 'settings:v1';

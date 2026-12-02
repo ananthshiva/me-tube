@@ -1,14 +1,17 @@
 import { createProvider } from '../llm';
 import { Settings } from '../settings';
-import { getVideos, QuotaExhaustedError, searchShorts } from '../youtube/api';
+import { channelUploads, getVideos, QuotaExhaustedError, searchShorts } from '../youtube/api';
 import { Video } from '../youtube/types';
 import { chatWithAgent, rankBatch, refineFromFeedback } from './agent';
 import { memory } from './memory';
 import { Mood } from './moods';
-import { durationFor, finalScore, fitsLength, isAvoided, likedChannels, pickQueries } from './scoring';
+import { durationFor, finalScore, fitsLength, isWeak, moodChannels, pickQueries, prefilter, pruneStats, recordYield } from './scoring';
 import { EMPTY_PROFILE, Profile } from './types';
 
-const QUERIES_PER_REFILL = 2;
+const MAX_SEARCHES = 2;
+const CHANNELS_PER_REFILL = 2;
+/** If liked channels already supplied this many fresh videos, one discovery search is enough. */
+const POOL_ENOUGH = 20;
 const RANK_BATCH = 30;
 const MIN_SCORE = 4;
 const REFINE_EVERY = 15;
@@ -20,47 +23,71 @@ export interface RefillResult {
 }
 
 /**
- * Builds the next chunk of a mood's feed:
- * 1. pick 2 searches (rotating through the mood's queries, plus a channel you keep liking),
- *    aimed at Shorts, longer videos, or both depending on the mood's length setting
- * 2. search YouTube (cached 24h) and fetch details, keep only videos that fit and you haven't seen
- * 3. rank the whole batch with a single LLM call, blend in channel affinity, drop low scores
- * Quota per refill is the same whatever the video length: 2 searches (200 units) + 1 details call.
+ * Builds the next chunk of a mood's feed, spending as little quota as possible:
+ * 1. channel pool: new uploads from channels this mood's reactions show you like, read from
+ *    their free RSS feeds (or 1 unit via the uploads playlist)
+ * 2. discovery: 1–2 searches (100 units each) from the mood's best-performing queries,
+ *    served from the phone's cache or the next page whenever possible
+ * 3. drop seen / wrong-length videos, then a free pre-filter (avoid-list, disliked channels,
+ *    spam, duplicate titles), and send only the top 30 to ONE AI ranking call
+ * 4. record how well each query did, so weak queries stop being used
  */
 export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<string>): Promise<RefillResult> {
   if (!settings.youtubeKey) return { videos: [], notice: 'Add your YouTube API key in Settings.' };
-  const profile = await memory.profile(mood.id);
-  const affinity = await memory.affinity();
-  const seen = await memory.seen();
+  const key = settings.youtubeKey.trim();
+  const [profile, affinity, seen, events, stats, cursor] = await Promise.all([
+    memory.profile(mood.id),
+    memory.affinity(),
+    memory.seen(),
+    memory.events(mood.id),
+    memory.queryStats(mood.id),
+    memory.cursor(mood.id),
+  ]);
   for (const id of exclude) seen.add(id);
+  await memory.saveCursor(mood.id, cursor + MAX_SEARCHES);
 
-  const cursor = await memory.cursor(mood.id);
-  const queries = pickQueries(profile, cursor, QUERIES_PER_REFILL);
-  await memory.saveCursor(mood.id, cursor + QUERIES_PER_REFILL);
-  if (!queries.length) return { videos: [], notice: `Tell the agent what "${mood.name}" should show to start this feed.` };
-
-  const searches: { q?: string; channelId?: string }[] = queries.map((q) => ({ q }));
-  const liked = likedChannels(affinity);
-  if (liked.length && cursor % 3 === 0) searches.push({ channelId: liked[(cursor / 3) % liked.length] });
-
-  const ids = new Set<string>();
+  /** Where each candidate came from: a query string, or "channel". */
+  const source = new Map<string, string>();
+  const add = (ids: string[], from: string) => ids.forEach((id) => !source.has(id) && !seen.has(id) && source.set(id, from));
   let notice: string | undefined;
-  for (const [i, s] of searches.entries()) {
+
+  // 1. Channel pool (free or 1 unit).
+  const channels = moodChannels(events);
+  for (let i = 0; i < Math.min(CHANNELS_PER_REFILL, channels.length); i++) {
     try {
-      const query = { ...s, language: settings.language || undefined, duration: durationFor(mood.length, cursor + i) };
-      for (const id of await searchShorts(query, settings.youtubeKey.trim(), seen)) ids.add(id);
+      add(await channelUploads(channels[(cursor + i) % channels.length], key, seen), 'channel');
+    } catch {
+      // a channel feed failing isn't worth surfacing
+    }
+  }
+
+  // 2. Discovery searches.
+  const searchCount = source.size >= POOL_ENOUGH ? 1 : MAX_SEARCHES;
+  const queries = pickQueries(profile, cursor, searchCount, stats);
+  if (!queries.length && !source.size) return { videos: [], notice: `Tell the agent what "${mood.name}" should show to start this feed.` };
+  const searched = new Set<string>();
+  for (const [i, q] of queries.entries()) {
+    try {
+      const res = await searchShorts(
+        { q, language: settings.language || undefined, region: settings.region || undefined, duration: durationFor(mood.length, cursor + i) },
+        key,
+        seen,
+      );
+      if (res.searched) searched.add(q);
+      add(res.ids, q);
     } catch (e) {
       notice = e instanceof QuotaExhaustedError ? e.message : `Search failed: ${(e as Error).message}`;
       if (e instanceof QuotaExhaustedError) break;
     }
   }
-  if (!ids.size) return { videos: [], notice: notice ?? 'No new videos found for these searches. Pull down to try others.' };
+  if (!source.size) return { videos: [], notice: notice ?? 'No new videos found for these searches. Pull down to try others.' };
 
-  const details = await getVideos(Array.from(ids), settings.youtubeKey.trim());
-  const candidates = details
-    .filter((v) => fitsLength(v.durationSec, mood.length, settings.maxSeconds))
-    .filter((v) => !isAvoided(v, profile))
-    .slice(0, RANK_BATCH);
+  // 3. Details (1 unit per 50), cheap filters, then the AI on the best 30 only.
+  const details = await getVideos(Array.from(source.keys()), key);
+  const fitting = details.filter((v) => fitsLength(v.durationSec, mood.length, settings.maxSeconds));
+  const candidates = prefilter(fitting, profile, affinity).slice(0, RANK_BATCH);
+  // Wrong-length and filtered-out videos are marked seen too, so they're never fetched again.
+  const rejected = details.filter((v) => !fitting.includes(v) || !prefilter([v], profile, affinity).length).map((v) => v.id);
 
   let llmScores: Record<string, number> = {};
   const llm = createProvider(settings);
@@ -72,25 +99,41 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
     }
   }
 
-  const ranked = candidates
-    .map((v) => ({ v, score: finalScore(v, profile, affinity, llmScores[v.id]) }))
+  const scored = candidates.map((v) => ({ v, score: finalScore(v, profile, affinity, llmScores[v.id]) }));
+  const ranked = scored
     .filter((x) => x.score >= MIN_SCORE)
     .sort((a, b) => b.score - a.score)
     .map((x) => x.v);
 
-  // Everything we looked at counts as seen, so low scorers don't come back tomorrow.
-  await memory.markSeen(candidates.map((v) => v.id));
+  // 4. Query yield: of what each query sent to ranking, how much was kept.
+  let nextStats = stats;
+  for (const q of queries) {
+    const sent = candidates.filter((v) => source.get(v.id) === q).length;
+    const kept = ranked.filter((v) => source.get(v.id) === q).length;
+    nextStats = recordYield(nextStats, q, searched.has(q), sent, kept);
+  }
+  await memory.saveQueryStats(mood.id, pruneStats(nextStats, profile.queries.concat(profile.favoriteChannels.map((c) => `${c} shorts`))));
+
+  await memory.markSeen([...candidates.map((v) => v.id), ...rejected]);
   return { videos: ranked, notice: ranked.length ? notice : notice ?? 'Nothing in this batch matched. Pull down to try again.' };
 }
 
 /** After enough reactions in a mood, ask the LLM to fold them into that mood's profile. Returns a chat note or null. */
 export async function maybeRefine(settings: Settings, mood: Mood): Promise<string | null> {
-  if ((await memory.eventsSinceRefine(mood.id)) < REFINE_EVERY) return null;
+  const since = await memory.eventsSinceRefine(mood.id);
+  const stats = await memory.queryStats(mood.id);
+  const current = await memory.profile(mood.id);
+  const weak = current.queries.filter((q) => isWeak(stats[q])).length;
+  // Refine every 15 reactions, or sooner when half the queries are wasting searches.
+  const due = since >= REFINE_EVERY || (since >= 5 && current.queries.length > 0 && weak * 2 >= current.queries.length);
+  if (!due) return null;
   const llm = createProvider(settings);
   if (!llm) return null;
   const profile = await memory.profile(mood.id);
   if (!profile.queries.length) return null;
-  const { note, profile: next } = await refineFromFeedback(llm, profile, await memory.events(mood.id), mood);
+  // Only the reactions since the last update go to the AI, never the whole history.
+  const recent = (await memory.events(mood.id)).slice(-Math.min(since, 30));
+  const { note, profile: next } = await refineFromFeedback(llm, profile, recent, mood, stats);
   await memory.saveProfile(mood.id, next);
   await memory.resetRefineCounter(mood.id);
   const chat = await memory.chat(mood.id);

@@ -8,7 +8,7 @@ const moodLine = (m?: Mood) =>
 
 const PROFILE_RULES = `The profile JSON has:
 - "summary": 1-3 sentences describing what the user enjoys, in second person.
-- "queries": 4-12 short YouTube search queries (2-5 words each) that would surface videos they'd like. Be specific and varied; mix broad and niche. Don't add the word "shorts".
+- "queries": 4-12 YouTube search queries that would surface videos they'd like. Each search is expensive, so make every query specific enough that most results fit: concrete topics, formats or creators (e.g. "one pan pasta recipe", not "food"). Append exclusions with a leading minus for things that commonly pollute that search, e.g. "street food india -mukbang -reaction". Use quotes for exact phrases when helpful. Vary them; don't add the word "shorts".
 - "favoriteChannels": channel names the user explicitly mentioned liking.
 - "avoid": lowercase words or short phrases for topics they don't want to see.`;
 
@@ -99,19 +99,23 @@ export async function refineFromFeedback(
   profile: Profile,
   events: FeedbackEvent[],
   mood?: Mood,
+  yields: Record<string, { searches: number; returned: number; kept: number }> = {},
 ): Promise<{ note: string; profile: Profile }> {
-  const system = `You maintain a viewer's YouTube taste profile. ${moodLine(mood)} Given their recent reactions, adjust the profile: add queries for things they like, drop or narrow queries that produce skips, and add to "avoid" only for clear repeated dislikes. Keep what the user explicitly asked for unless the reactions clearly contradict it.
+  const system = `You maintain a viewer's YouTube taste profile. ${moodLine(mood)} Given their recent reactions and how well each search query has performed, adjust the profile: add queries for things they like, replace queries with a low kept rate (they waste searches), narrow queries that produce skips (more specific words or -exclusions), and add to "avoid" only for clear repeated dislikes. Keep what the user explicitly asked for unless the reactions clearly contradict it.
 
 ${PROFILE_RULES}
 
 Return JSON: {"note": string (one sentence telling the viewer what you adjusted), "profile": {summary, queries, favoriteChannels, avoid}}.`;
 
-  const lines = events.slice(-40).map((e) => {
+  const yieldLines = Object.entries(yields).map(
+    ([q, y]) => `"${q}": ${y.searches} searches, ${y.kept}/${y.returned} kept${y.returned >= 10 && y.kept / y.returned < 0.15 ? ' (WEAK)' : ''}`,
+  );
+  const lines = events.slice(-30).map((e) => {
     const pct = e.durationSec ? Math.round((100 * e.watchedSec) / e.durationSec) : 0;
     if (e.action === 'full') return `WATCHED FULL VIDEO "${e.title.slice(0, 90)}" by ${e.channelTitle}`;
     return `${e.action.toUpperCase()} (${pct}% watched) "${e.title.slice(0, 90)}" by ${e.channelTitle}`;
   });
-  const prompt = `Current profile:\n${JSON.stringify({ ...profile, updatedAt: undefined })}\n\nRecent reactions (oldest first):\n${lines.join('\n')}`;
+  const prompt = `Current profile:\n${JSON.stringify({ ...profile, updatedAt: undefined })}\n\nQuery performance:\n${yieldLines.join('\n') || '(no data yet)'}\n\nReactions since your last update (oldest first):\n${lines.join('\n')}`;
 
   const out = extractJson<any>(await llm.complete({ system, prompt, json: true }));
   return { note: String(out?.note ?? 'Tuned your feed from recent likes and skips.'), profile: cleanProfile(out?.profile, profile) };
