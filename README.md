@@ -47,6 +47,13 @@ To ship a code change later, pull it and run the same `build` command again, the
 
 iPhone: a standalone install needs a paid Apple developer account, so keep using Expo Go there.
 
+## Search, queue and library
+
+- **Search tab:** find any video, with filters for *Any length*, *Under 4 min*, *4–20 min* and *Over 20 min*. Each new search uses 1 of your ~100 daily searches, and the tab shows how many are left. Re-running a search within 24 hours (including from **Recent**) is free. **Load more** is another search. **Pasting a YouTube link** plays it straight away without a search.
+- **Player:** tapping any video opens a player with YouTube's controls, plus **Like**, **Watch later**, **⏭ Next** and an **Up next** list you can reorder or trim. When a video ends, the next one in the queue starts automatically. Anything you play is added to History and won't show up in your feeds again.
+- **Queue anywhere:** **+** on a search result adds it to the queue. **⋯** (in Search, Library, or the feed's side buttons) gives *Play now*, *Play next*, *Add to queue*, *Watch later* and *Open in YouTube*.
+- **Library tab:** Queue (▶ Play queue, move up/down, remove), Watch later (▶ Play all), Liked (from the feed or player) and History (last 100). Everything is stored on the phone.
+
 ## Moods and full-length videos
 
 **Moods** are separate feeds. Tap **＋ Mood** at the top of the feed, give it a name and emoji, describe what you want in your own words ("calm travel, cozy cooking, nothing loud"), and choose a length:
@@ -139,7 +146,8 @@ To add another provider, implement `LLMProvider.complete()` in `src/llm/` and ad
 | `src/agent/moods.ts` | Mood list, active mood; per-mood memory lives in `memory.ts` |
 | `src/agent/scoring.ts` | Pure scoring helpers (skip detection, affinity, keyword fallback) |
 | `src/components/ShortPlayer.tsx` | YouTube IFrame player in a WebView |
-| `src/screens/` | Feed (vertical swipe), Agent (chat + profile), Settings (keys, quota) |
+| `src/screens/` | Feed (vertical swipe), Search, Library, Agent (chat + profile), Settings (keys, quota) |
+| `src/library.ts`, `src/player.tsx`, `src/components/PlayerModal.tsx` | Queue / watch later / liked / history, and the shared full player |
 
 ```bash
 npm test           # unit tests for the pure logic

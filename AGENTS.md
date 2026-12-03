@@ -25,7 +25,7 @@ Run lint and typecheck before declaring any task done.
 
 ## Project layout
 
-- Entry: `index.ts` -> `src/App.tsx` (a simple three-tab shell: Feed, Agent, Settings; no router needed).
+- Entry: `index.ts` -> `src/App.tsx` (a simple five-tab shell: Feed, Search, Library, Agent, Settings; no router needed). `src/library.ts` holds queue / watch later / liked / history; `src/player.tsx` is the shared full-player context.
 - `src/llm/` LLM provider interface plus Gemini and Claude implementations. Agent code must only use `LLMProvider`.
 - `src/youtube/` YouTube Data API v3 calls, on-phone search cache, daily quota tracking.
 - `src/agent/` profile, feedback memory, scoring, LLM prompts, and the feed refill pipeline.

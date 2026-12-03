@@ -5,7 +5,9 @@ import { memory } from '../agent/memory';
 import { Mood } from '../agent/moods';
 import { classifyView, isShort } from '../agent/scoring';
 import { FeedbackAction } from '../agent/types';
-import { FullVideoModal } from '../components/FullVideoModal';
+import { videoMenu } from '../components/VideoRow';
+import { library } from '../library';
+import { usePlayer } from '../player';
 import { MoodBar } from '../components/MoodBar';
 import { PlayerHandle, ShortPlayer } from '../components/ShortPlayer';
 import { Settings } from '../settings';
@@ -38,7 +40,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
   const [reaction, setReaction] = useState<Record<string, 'like' | 'dislike'>>({});
   const [failed, setFailed] = useState<Record<string, number>>({});
   const [position, setPosition] = useState(0);
-  const [full, setFull] = useState<{ video: Video; start: number } | null>(null);
+  const player2 = usePlayer();
 
   const list = useRef<FlatList<Video>>(null);
   const player = useRef<PlayerHandle>(null);
@@ -116,7 +118,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     if (items.length && index >= items.length - 3) refill();
   }, [index, items.length, refill]);
 
-  const playing = visible && !paused && !full;
+  const playing = visible && !paused;
   useEffect(() => {
     if (playing) player.current?.play();
     else player.current?.pause();
@@ -171,6 +173,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     setReaction((r) => ({ ...r, [v.id]: action }));
     reported.current.add(v.id);
     record(v, action);
+    if (action === 'like') library.add('liked', v);
     if (action === 'dislike' && index + 1 < items.length) {
       list.current?.scrollToIndex({ index: index + 1, animated: true });
     }
@@ -182,7 +185,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
       reported.current.add(v.id);
       record(v, 'full');
     }
-    setFull({ video: v, start: Math.max(0, Math.floor(position)) });
+    player2.play(v, Math.max(0, Math.floor(position)));
   };
 
   const renderItem = ({ item, index: i }: { item: Video; index: number }) => {
@@ -244,11 +247,8 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
         <View style={styles.actions} pointerEvents="box-none">
           <ActionButton label="♥" caption="Like" on={reaction[item.id] === 'like'} onPress={() => react(item, 'like')} />
           <ActionButton label="✕" caption="Less" on={reaction[item.id] === 'dislike'} onPress={() => react(item, 'dislike')} />
-          {clip > 0 ? (
-            <ActionButton label="⤢" caption="Full" onPress={() => watchFull(item)} />
-          ) : (
-            <ActionButton label="↗" caption="YouTube" onPress={() => Linking.openURL(`https://www.youtube.com/shorts/${item.id}`)} />
-          )}
+          {clip > 0 ? <ActionButton label="⤢" caption="Full" onPress={() => watchFull(item)} /> : null}
+          <ActionButton label="⋯" caption="More" onPress={() => videoMenu(item, player2)} />
         </View>
       </View>
     );
@@ -262,7 +262,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
           data={items}
           keyExtractor={(v) => v.id}
           renderItem={renderItem}
-          extraData={[index, paused, reaction, failed, visible, position, full]}
+          extraData={[index, paused, reaction, failed, visible, position]}
           pagingEnabled
           decelerationRate="fast"
           snapToInterval={height}
@@ -299,7 +299,6 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
         </Pressable>
       ) : null}
 
-      <FullVideoModal video={full?.video ?? null} start={full?.start ?? 0} onClose={() => setFull(null)} />
     </View>
   );
 }

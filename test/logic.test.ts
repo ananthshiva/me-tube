@@ -243,3 +243,13 @@ test('moodChannels comes from this mood’s likes and full watches', async () =>
   ];
   assert.deepEqual(moodChannels(ev), ['b', 'a']);
 });
+
+test('parseVideoId recognises links and bare ids', async () => {
+  const { parseVideoId } = await import('../src/youtube/links');
+  assert.equal(parseVideoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(parseVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s'), 'dQw4w9WgXcQ');
+  assert.equal(parseVideoId('https://youtu.be/dQw4w9WgXcQ?si=abc'), 'dQw4w9WgXcQ');
+  assert.equal(parseVideoId('https://youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(parseVideoId('https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(parseVideoId('street food bangkok'), null);
+});
