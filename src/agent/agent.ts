@@ -45,7 +45,9 @@ Return JSON: {"reply": string, "profile": {summary, queries, favoriteChannels, a
   const prompt = `Current profile:\n${JSON.stringify({ ...profile, updatedAt: undefined })}\n\nRecent conversation:\n${recent || '(none)'}\n\nUser: ${userText}`;
 
   const out = extractJson<any>(await llm.complete({ system, prompt, json: true }));
-  return { reply: String(out?.reply ?? 'Updated your preferences.'), profile: cleanProfile(out?.profile, profile) };
+  const next = cleanProfile(out?.profile, profile);
+  // What the user says in chat is part of the mood's core: refining from reactions won't drop it.
+  return { reply: String(out?.reply ?? 'Updated your preferences.'), profile: { ...next, core: next.queries, builtFor: profile.builtFor } };
 }
 
 /**

@@ -55,6 +55,11 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
   moodRef.current = mood;
   /** Upcoming videos for moods you switched away from, so switching back is instant. */
   const queues = useRef<Record<string, Video[]>>({});
+  /** Which mood each video was picked for. Reactions are credited to that mood, and a video never shows in another mood's feed. */
+  const owner = useRef(new Map<string, string>());
+  const moodsRef = useRef(moods);
+  moodsRef.current = moods;
+  const mine = (list: Video[], moodId: string) => list.filter((v) => (owner.current.get(v.id) ?? moodId) === moodId);
 
   const clipFor = (v: Video) => (isShort(v.durationSec, settings.maxSeconds) ? 0 : Math.min(settings.clipSeconds, v.durationSec));
 
@@ -68,9 +73,11 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
         const keep = replaceAfter === undefined ? itemsRef.current : itemsRef.current.slice(0, replaceAfter + 1);
         const res = await refillFeed(settings, forMood, new Set(keep.map((v) => v.id)));
         const fresh = res.videos.filter((v) => !keep.some((k) => k.id === v.id));
+        for (const v of fresh) owner.current.set(v.id, forMood.id);
+        if (res.rebuilt) onAgentNote(`Rebuilt ${forMood.name} from its description.`);
         if (moodRef.current.id === forMood.id) {
           setNotice(res.notice);
-          setItems([...keep, ...fresh]);
+          setItems(mine([...keep, ...fresh], forMood.id));
         } else {
           // You switched moods while this was loading: park the results with the mood they belong to.
           queues.current[forMood.id] = [...(queues.current[forMood.id] ?? []), ...fresh];
@@ -83,7 +90,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
       }
       if (moodRef.current.id !== forMood.id && itemsRef.current.length === 0) refill();
     },
-    [settings],
+    [settings, onAgentNote],
   );
 
   // Start (or rebuild after a preference change) the feed.
@@ -101,7 +108,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     if (current) leaveRef.current(current, prev);
     queues.current[prev.id] = itemsRef.current.slice(indexRef.current + 1);
     shownMood.current = mood;
-    const next = queues.current[mood.id] ?? [];
+    const next = mine(queues.current[mood.id] ?? [], mood.id);
     delete queues.current[mood.id];
     setItems(next);
     setIndex(0);
@@ -123,7 +130,9 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
   }, [playing]);
 
   const record = useCallback(
-    async (v: Video, action: FeedbackAction, m: Mood = moodRef.current) => {
+    async (v: Video, action: FeedbackAction, fallback: Mood = moodRef.current) => {
+      // Credit the mood the video was picked for, not whichever mood is on screen right now.
+      const m = moodsRef.current.find((x) => x.id === owner.current.get(v.id)) ?? fallback;
       await memory.recordEvent(m.id, {
         videoId: v.id,
         title: v.title,
