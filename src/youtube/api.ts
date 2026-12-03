@@ -176,3 +176,61 @@ export async function testYoutubeKey(key: string): Promise<void> {
   await get('videos', { part: 'id', id: 'dQw4w9WgXcQ' }, key);
   await addQuota(1);
 }
+
+export type SearchFilter = 'any' | 'short' | 'medium' | 'long';
+
+export interface ManualSearchResult {
+  videos: Video[];
+  nextPageToken?: string;
+  /** True when served from the phone's cache (no quota used). */
+  cached: boolean;
+}
+
+const MANUAL_TTL_MS = 24 * 3600_000;
+
+/**
+ * Search tab: one 100-unit search (plus 1 unit for durations) per page of 25 results.
+ * The same search and page within 24 hours comes from the phone's cache for free.
+ */
+export async function searchManual(
+  q: string,
+  filter: SearchFilter,
+  key: string,
+  opts: { pageToken?: string; language?: string; region?: string } = {},
+): Promise<ManualSearchResult> {
+  const ck = `yt:manual:${q.trim().toLowerCase()}|${filter}|${opts.pageToken ?? ''}`;
+  const cached = await loadJSON<{ ids: string[]; nextPageToken?: string; fetchedAt: number } | null>(ck, null);
+  let ids: string[];
+  let nextPageToken: string | undefined;
+  const fromCache = !!cached && Date.now() - cached.fetchedAt < MANUAL_TTL_MS;
+  if (fromCache) {
+    ids = cached!.ids;
+    nextPageToken = cached!.nextPageToken;
+  } else {
+    if (!(await canSpend(SEARCH_COST))) throw new QuotaExhaustedError();
+    const params: Record<string, string> = {
+      part: 'id',
+      type: 'video',
+      q: q.trim(),
+      videoEmbeddable: 'true',
+      maxResults: '25',
+      fields: 'nextPageToken,items/id/videoId',
+    };
+    if (filter !== 'any') params.videoDuration = filter;
+    if (opts.pageToken) params.pageToken = opts.pageToken;
+    if (opts.language) params.relevanceLanguage = opts.language;
+    if (opts.region) params.regionCode = opts.region;
+    await addQuota(SEARCH_COST);
+    const data = await get('search', params, key);
+    ids = (data.items ?? []).map((it: any) => it.id?.videoId).filter(Boolean);
+    nextPageToken = data.nextPageToken;
+    await saveJSON(ck, { ids, nextPageToken, fetchedAt: Date.now() });
+  }
+  const byId = new Map((await getVideos(ids, key)).map((v) => [v.id, v]));
+  return { videos: ids.map((id) => byId.get(id)).filter((v): v is Video => !!v), nextPageToken, cached: fromCache };
+}
+
+/** Details for one pasted link (1 unit, or free if cached). */
+export async function getVideo(id: string, key: string): Promise<Video | null> {
+  return (await getVideos([id], key))[0] ?? null;
+}

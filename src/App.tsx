@@ -1,17 +1,23 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setupMood } from './agent/feed';
 import { deleteMoodData, loadActiveMoodId, loadMoods, Mood, newMoodId, saveActiveMoodId, saveMoods } from './agent/moods';
 import { MoodEditor } from './components/MoodEditor';
+import { PlayerModal } from './components/PlayerModal';
+import { library } from './library';
+import { PlayerApi, PlayerContext } from './player';
+import { LibraryScreen } from './screens/LibraryScreen';
+import { SearchScreen } from './screens/SearchScreen';
+import { Video } from './youtube/types';
 import { AgentScreen } from './screens/AgentScreen';
 import { FeedScreen } from './screens/FeedScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { loadSettings, saveSettings, Settings } from './settings';
 import { colors } from './theme';
 
-type Tab = 'feed' | 'agent' | 'settings';
+type Tab = 'feed' | 'search' | 'library' | 'agent' | 'settings';
 
 export default function App() {
   return (
@@ -32,6 +38,17 @@ function Shell() {
   const [activeId, setActiveId] = useState<string>('');
   /** undefined = editor closed, null = creating a new mood, Mood = editing that mood. */
   const [editing, setEditing] = useState<Mood | null | undefined>(undefined);
+  const [nowPlaying, setNowPlaying] = useState<{ video: Video; start: number } | null>(null);
+  const playerApi: PlayerApi = useMemo(
+    () => ({
+      play: (video, start = 0) => setNowPlaying({ video, start }),
+      playQueue: async () => {
+        const v = await library.shiftQueue();
+        if (v) setNowPlaying({ video: v, start: 0 });
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
     Promise.all([loadMoods(), loadActiveMoodId()]).then(([list, id]) => {
@@ -116,36 +133,47 @@ function Shell() {
     ]);
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      {/* Screens stay mounted so the feed keeps its place; hidden ones are just not displayed. */}
-      <View style={[styles.screen, tab !== 'feed' && styles.hidden]}>
-        <FeedScreen
-          settings={settings}
-          visible={tab === 'feed' && editing === undefined}
-          profileVersion={profileVersion}
-          moods={moods}
-          mood={mood}
-          onSelectMood={selectMood}
-          onMoodOptions={moodOptions}
-          onAddMood={() => setEditing(null)}
-          onAgentNote={onAgentNote}
-        />
-      </View>
-      <View style={[styles.screen, tab !== 'agent' && styles.hidden]}>
-        <AgentScreen settings={settings} mood={mood} chatVersion={chatVersion} onProfileChanged={() => setProfileVersion((v) => v + 1)} />
-      </View>
-      <View style={[styles.screen, tab !== 'settings' && styles.hidden]}>
-        <SettingsScreen settings={settings} onSave={save} />
-      </View>
+    <PlayerContext.Provider value={playerApi}>
+      <View style={[styles.root, { paddingTop: insets.top }]}>
+        {/* Screens stay mounted so the feed keeps its place; hidden ones are just not displayed. */}
+        <View style={[styles.screen, tab !== 'feed' && styles.hidden]}>
+          <FeedScreen
+            settings={settings}
+            visible={tab === 'feed' && editing === undefined && !nowPlaying}
+            profileVersion={profileVersion}
+            moods={moods}
+            mood={mood}
+            onSelectMood={selectMood}
+            onMoodOptions={moodOptions}
+            onAddMood={() => setEditing(null)}
+            onAgentNote={onAgentNote}
+          />
+        </View>
+        <View style={[styles.screen, tab !== 'agent' && styles.hidden]}>
+          <AgentScreen settings={settings} mood={mood} chatVersion={chatVersion} onProfileChanged={() => setProfileVersion((v) => v + 1)} />
+        </View>
+        <View style={[styles.screen, tab !== 'search' && styles.hidden]}>
+          <SearchScreen settings={settings} />
+        </View>
+        <View style={[styles.screen, tab !== 'library' && styles.hidden]}>
+          <LibraryScreen />
+        </View>
+        <View style={[styles.screen, tab !== 'settings' && styles.hidden]}>
+          <SettingsScreen settings={settings} onSave={save} />
+        </View>
 
-      <MoodEditor visible={editing !== undefined} initial={editing ?? null} onCancel={() => setEditing(undefined)} onSave={saveMood} />
+        <PlayerModal current={nowPlaying} onPlay={playerApi.play} onClose={() => setNowPlaying(null)} />
+        <MoodEditor visible={editing !== undefined} initial={editing ?? null} onCancel={() => setEditing(undefined)} onSave={saveMood} />
 
-      <View style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 8) }, keyboardOpen && styles.hidden]}>
-        <TabButton label="Feed" icon="▶" on={tab === 'feed'} onPress={() => setTab('feed')} />
-        <TabButton label="Agent" icon="✦" on={tab === 'agent'} onPress={() => setTab('agent')} />
-        <TabButton label="Settings" icon="⚙" on={tab === 'settings'} onPress={() => setTab('settings')} />
+        <View style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 8) }, keyboardOpen && styles.hidden]}>
+          <TabButton label="Feed" icon="▶" on={tab === 'feed'} onPress={() => setTab('feed')} />
+          <TabButton label="Search" icon="⌕" on={tab === 'search'} onPress={() => setTab('search')} />
+          <TabButton label="Library" icon="☰" on={tab === 'library'} onPress={() => setTab('library')} />
+          <TabButton label="Agent" icon="✦" on={tab === 'agent'} onPress={() => setTab('agent')} />
+          <TabButton label="Settings" icon="⚙" on={tab === 'settings'} onPress={() => setTab('settings')} />
+        </View>
       </View>
-    </View>
+    </PlayerContext.Provider>
   );
 }
 
