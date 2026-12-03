@@ -253,3 +253,20 @@ test('parseVideoId recognises links and bare ids', async () => {
   assert.equal(parseVideoId('https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
   assert.equal(parseVideoId('street food bangkok'), null);
 });
+
+test('a liked channel cannot lift an off-topic video into a mood', async () => {
+  const { finalScore, moodAffinity } = await import('../src/agent/scoring');
+  const aff = { ch1: { title: 'Food Ranger', score: 6 } };
+  assert.equal(finalScore(video(), profile, aff, 2), 2); // off topic: no boost
+  assert.equal(finalScore(video(), profile, aff, 6), 9); // on topic: boosted
+  assert.equal(finalScore(video(), profile, { ch1: { title: 'x', score: -6 } }, 6), 3); // dislikes always count
+
+  const global = { a: { title: 'A', score: 8 }, b: { title: 'B', score: -5 } };
+  const local = moodAffinity(global, [
+    { channelId: 'c', channelTitle: 'C', action: 'like' },
+    { channelId: 'b', channelTitle: 'B', action: 'like' },
+  ]);
+  assert.equal(local.a, undefined); // liked in another mood only
+  assert.equal(local.b.score, -5); // disliked anywhere stays disliked
+  assert.equal(local.c.score, 2);
+});

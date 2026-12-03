@@ -38,9 +38,34 @@ export function affinityBonus(v: Video, affinity: ChannelAffinity): number {
 }
 
 /** Final ranking score: LLM (or heuristic) relevance plus what we learned about the channel. */
+/**
+ * Final ranking score: LLM (or heuristic) relevance plus what we learned about the channel.
+ * A liked channel can only lift a video that is already on topic (relevance ≥ 5), so a channel
+ * you love in one mood can't push its off-topic videos into another mood. Dislikes always count.
+ */
 export function finalScore(v: Video, profile: Profile, affinity: ChannelAffinity, llmScore?: number): number {
   const base = llmScore ?? heuristicScore(v, profile);
-  return base + affinityBonus(v, affinity);
+  const bonus = affinityBonus(v, affinity);
+  return base + (bonus > 0 && base < 5 ? 0 : bonus);
+}
+
+/**
+ * Affinity to use inside one mood: likes count only if earned in this mood,
+ * dislikes count from anywhere (a channel you never want to see stays out everywhere).
+ */
+export function moodAffinity(
+  global: ChannelAffinity,
+  events: { channelId: string; channelTitle: string; action: FeedbackAction }[],
+): ChannelAffinity {
+  const out: ChannelAffinity = {};
+  for (const [id, a] of Object.entries(global)) if (a.score < 0) out[id] = { ...a };
+  const local: ChannelAffinity = {};
+  for (const e of events) {
+    const cur = local[e.channelId] ?? { title: e.channelTitle, score: 0 };
+    local[e.channelId] = { title: e.channelTitle, score: cur.score + AFFINITY_DELTA[e.action] };
+  }
+  for (const [id, a] of Object.entries(local)) if (a.score > 0 && !(out[id]?.score < 0)) out[id] = a;
+  return out;
 }
 
 /** How well a search query has worked for a mood. */

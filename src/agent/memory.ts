@@ -65,6 +65,16 @@ export const memory = {
   queryStats: (mood: string) => loadJSON<QueryStats>(k(mood, 'queryStats'), {}),
   saveQueryStats: (mood: string, st: QueryStats) => saveJSON(k(mood, 'queryStats'), st),
 
+  /** Fresh start for a mood whose description changed: its old reactions and query stats no longer apply. */
+  async resetLearning(mood: string) {
+    await Promise.all([
+      saveJSON(k(mood, 'events'), []),
+      saveJSON(k(mood, 'sinceRefine'), 0),
+      saveJSON(k(mood, 'queryStats'), {}),
+      saveJSON(k(mood, 'cursor'), 0),
+    ]);
+  },
+
   cursor: (mood: string) => loadMood<number>(mood, 'cursor', 'agent:queryCursor', 0),
   saveCursor: (mood: string, n: number) => saveJSON(k(mood, 'cursor'), n),
 };
