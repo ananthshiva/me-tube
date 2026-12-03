@@ -64,7 +64,7 @@ iPhone: a standalone install needs a paid Apple developer account, so keep using
 | Mix | Shorts plus 4–20 minute videos |
 | Full videos | Only longer videos (4 min to 3 h) |
 
-The agent turns the description into that mood's own searches. Each mood keeps its own preferences, Agent chat and learning, so likes in *Gym* don't change *Chill*. Tap a mood to switch; the feed you left is kept, so switching back is instant. Long-press a mood to edit or delete it. The Agent tab always talks about the mood you're in.
+The agent turns the description into that mood's own searches. Each mood keeps its own preferences, Agent chat and learning, so likes, dislikes and skips in *Gym* never change *Chill*. The only thing moods share is the list of videos you've already seen, so nothing repeats. Tap a mood to switch; the feed you left is kept, so switching back is instant. Long-press a mood to edit or delete it. The Agent tab always talks about the mood you're in.
 
 **Longer videos** play as a looping preview of the first *Preview length* seconds (default 60, in Settings). Near the end of the preview a **▶ Watch full video (X min left)** button appears, and the **⤢ Full** button works any time. Either one opens the whole video with YouTube's normal controls, picking up where the preview was. Choosing to watch in full is the strongest "more like this" signal the agent gets.
 
@@ -115,7 +115,7 @@ Feed needs more:
   5. Learn          per-query yield (kept / returned): weak queries drop out of rotation
 
 You react: ♥ like · ✕ less like this · swipe away fast (skip) · watch · watch full
-  ─► channel affinity updates instantly
+  ─► this mood's channel scores update instantly (other moods are untouched)
   ─► every 15 reactions (sooner if half the queries are weak), the LLM rewrites the mood's
      queries from the new reactions + query yields, and leaves a note in the Agent chat
 ```

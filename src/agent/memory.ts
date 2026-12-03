@@ -1,7 +1,7 @@
 import { loadJSON, saveJSON } from '../storage';
 import { DEFAULT_MOOD_ID } from './moods';
-import { AFFINITY_DELTA, QueryStats } from './scoring';
-import { ChannelAffinity, ChatMessage, EMPTY_PROFILE, FeedbackEvent, Profile } from './types';
+import { QueryStats } from './scoring';
+import { ChatMessage, EMPTY_PROFILE, FeedbackEvent, Profile } from './types';
 
 /**
  * Watch history is kept small on purpose:
@@ -23,8 +23,8 @@ async function loadMood<T>(mood: string, name: string, legacyKey: string, fallba
 
 /**
  * Everything the agent remembers, stored on the phone.
- * Profile, chat, reactions and search rotation are per mood. Channel affinity and the
- * "already seen" list are shared, so a video never repeats across moods.
+ * Everything that shapes a feed (profile, chat, reactions, channel likes/dislikes, search
+ * rotation) is per mood. Only the "already seen" list is shared, so a video never repeats.
  */
 export const memory = {
   profile: (mood: string) => loadMood<Profile>(mood, 'profile', 'agent:profile', EMPTY_PROFILE),
@@ -34,7 +34,6 @@ export const memory = {
   saveChat: (mood: string, c: ChatMessage[]) => saveJSON(k(mood, 'chat'), c.slice(-60)),
 
   events: (mood: string) => loadMood<FeedbackEvent[]>(mood, 'events', 'agent:events', []),
-  affinity: () => loadJSON<ChannelAffinity>('agent:affinity', {}),
 
   async seen(): Promise<Set<string>> {
     return new Set(await loadJSON<string[]>('agent:seen', []));
@@ -49,11 +48,6 @@ export const memory = {
     const events = await memory.events(mood);
     events.push(e);
     await saveJSON(k(mood, 'events'), events.slice(-EVENTS_CAP));
-
-    const aff = await memory.affinity();
-    const cur = aff[e.channelId] ?? { title: e.channelTitle, score: 0 };
-    aff[e.channelId] = { title: e.channelTitle, score: cur.score + AFFINITY_DELTA[e.action] };
-    await saveJSON('agent:affinity', aff);
 
     const pending = (await memory.eventsSinceRefine(mood)) + 1;
     await saveJSON(k(mood, 'sinceRefine'), pending);

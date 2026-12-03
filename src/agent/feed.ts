@@ -42,17 +42,16 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
   // older version, or an edit that never got applied) is rebuilt before it can pick videos.
   const rebuilt = needsRebuild(await memory.profile(mood.id), mood.description);
   if (rebuilt) await setupMood(settings, mood);
-  const [profile, globalAffinity, seen, events, stats, cursor] = await Promise.all([
+  const [profile, seen, events, stats, cursor] = await Promise.all([
     memory.profile(mood.id),
-    memory.affinity(),
     memory.seen(),
     memory.events(mood.id),
     memory.queryStats(mood.id),
     memory.cursor(mood.id),
   ]);
   for (const id of exclude) seen.add(id);
-  // Likes only help inside the mood they were earned in; dislikes apply everywhere.
-  const affinity = moodAffinity(globalAffinity, events);
+  // Only reactions given in this mood shape this mood's feed; nothing carries over from others.
+  const affinity = moodAffinity(events);
   await memory.saveCursor(mood.id, cursor + MAX_SEARCHES);
 
   /** Where each candidate came from: a query string, or "channel". */

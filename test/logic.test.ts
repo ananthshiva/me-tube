@@ -261,12 +261,19 @@ test('a liked channel cannot lift an off-topic video into a mood', async () => {
   assert.equal(finalScore(video(), profile, aff, 6), 9); // on topic: boosted
   assert.equal(finalScore(video(), profile, { ch1: { title: 'x', score: -6 } }, 6), 3); // dislikes always count
 
-  const global = { a: { title: 'A', score: 8 }, b: { title: 'B', score: -5 } };
-  const local = moodAffinity(global, [
-    { channelId: 'c', channelTitle: 'C', action: 'like' },
-    { channelId: 'b', channelTitle: 'B', action: 'like' },
-  ]);
-  assert.equal(local.a, undefined); // liked in another mood only
-  assert.equal(local.b.score, -5); // disliked anywhere stays disliked
-  assert.equal(local.c.score, 2);
+});
+
+test('only reactions in a mood shape that mood: nothing crosses over', async () => {
+  const { moodAffinity, moodChannels } = await import('../src/agent/scoring');
+  const tech = [
+    { channelId: 'a', channelTitle: 'AI Channel', action: 'full' as const },
+    { channelId: 'a', channelTitle: 'AI Channel', action: 'like' as const },
+    { channelId: 'b', channelTitle: 'Gossip', action: 'dislike' as const },
+  ];
+  const history = [{ channelId: 'c', channelTitle: 'History Hub', action: 'like' as const }];
+  const h = moodAffinity(history);
+  assert.deepEqual(Object.keys(h), ['c']); // likes and dislikes from the tech mood don't reach History
+  assert.equal(h.c.score, 2);
+  assert.deepEqual(moodChannels(history), ['c']);
+  assert.equal(moodAffinity(tech).b.score, -3); // a dislike counts in the mood it was given in
 });
