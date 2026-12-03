@@ -5,7 +5,7 @@ import { Video } from '../youtube/types';
 import { chatWithAgent, rankBatch, refineFromFeedback } from './agent';
 import { memory } from './memory';
 import { Mood } from './moods';
-import { durationFor, finalScore, fitsLength, isWeak, moodChannels, pickQueries, prefilter, pruneStats, recordYield } from './scoring';
+import { durationFor, finalScore, fitsLength, isWeak, moodAffinity, moodChannels, pickQueries, prefilter, pruneStats, recordYield } from './scoring';
 import { EMPTY_PROFILE, Profile } from './types';
 
 const MAX_SEARCHES = 2;
@@ -35,7 +35,7 @@ export interface RefillResult {
 export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<string>): Promise<RefillResult> {
   if (!settings.youtubeKey) return { videos: [], notice: 'Add your YouTube API key in Settings.' };
   const key = settings.youtubeKey.trim();
-  const [profile, affinity, seen, events, stats, cursor] = await Promise.all([
+  const [profile, globalAffinity, seen, events, stats, cursor] = await Promise.all([
     memory.profile(mood.id),
     memory.affinity(),
     memory.seen(),
@@ -44,6 +44,8 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
     memory.cursor(mood.id),
   ]);
   for (const id of exclude) seen.add(id);
+  // Likes only help inside the mood they were earned in; dislikes apply everywhere.
+  const affinity = moodAffinity(globalAffinity, events);
   await memory.saveCursor(mood.id, cursor + MAX_SEARCHES);
 
   /** Where each candidate came from: a query string, or "channel". */
@@ -157,7 +159,10 @@ export function fallbackProfile(mood: Mood): Profile {
  */
 export async function setupMood(settings: Settings, mood: Mood): Promise<string> {
   const llm = createProvider(settings);
-  const current = await memory.profile(mood.id);
+  // Build from scratch: the description defines the mood, so earlier searches, liked channels
+  // and chat from a previous description mustn't leak into it.
+  const current = EMPTY_PROFILE;
+  await memory.resetLearning(mood.id);
   let reply: string;
   let profile: Profile;
   if (llm && mood.description.trim()) {
@@ -165,8 +170,8 @@ export async function setupMood(settings: Settings, mood: Mood): Promise<string>
       const res = await chatWithAgent(
         llm,
         current,
-        await memory.chat(mood.id),
-        `Set up my "${mood.name}" mood. In this mood I want: ${mood.description}`,
+        [],
+        `Set up my "${mood.name}" mood from scratch. In this mood I want only: ${mood.description}`,
         mood,
       );
       reply = res.reply;

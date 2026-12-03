@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Linking, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { maybeRefine, refillFeed } from '../agent/feed';
 import { memory } from '../agent/memory';
@@ -39,7 +39,6 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
   const [paused, setPaused] = useState(false);
   const [reaction, setReaction] = useState<Record<string, 'like' | 'dislike'>>({});
   const [failed, setFailed] = useState<Record<string, number>>({});
-  const [position, setPosition] = useState(0);
   const player2 = usePlayer();
 
   const list = useRef<FlatList<Video>>(null);
@@ -106,7 +105,6 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     delete queues.current[mood.id];
     setItems(next);
     setIndex(0);
-    setPosition(0);
     setPaused(false);
     setNotice(undefined);
     list.current?.scrollToOffset({ offset: 0, animated: false });
@@ -164,7 +162,6 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     const prevVideo = itemsRef.current[indexRef.current];
     if (prevVideo) leaveRef.current(prevVideo);
     setIndex(next);
-    setPosition(0);
     setPaused(false);
   }).current;
 
@@ -179,7 +176,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     }
   };
 
-  const watchFull = (v: Video) => {
+  const watchFull = (v: Video, position: number) => {
     if (!fullRecorded.current.has(v.id)) {
       fullRecorded.current.add(v.id);
       reported.current.add(v.id);
@@ -188,71 +185,35 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     player2.play(v, Math.max(0, Math.floor(position)));
   };
 
-  const renderItem = ({ item, index: i }: { item: Video; index: number }) => {
-    const active = i === index;
-    const err = failed[item.id];
-    const clip = clipFor(item);
-    const showFull = active && clip > 0 && position >= Math.max(0, clip - 15);
-    return (
-      <View style={{ height, backgroundColor: '#000' }}>
-        {active && !err ? (
-          <ShortPlayer
-            ref={player}
-            videoId={item.id}
-            playing={playing}
-            clipSeconds={clip}
-            onProgress={(s) => (watched.current[item.id] = (watched.current[item.id] ?? 0) + s)}
-            onTime={setPosition}
-            onError={(c) => setFailed((f) => ({ ...f, [item.id]: c }))}
-          />
-        ) : (
-          <Image source={{ uri: item.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={err ? 8 : 0} />
-        )}
-
-        {/* Transparent layer: tap to pause/resume, and lets swipes reach the list instead of the player. */}
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => setPaused((p) => !p)} />
-
-        {err ? (
-          <View style={styles.center} pointerEvents="box-none">
-            <Text style={styles.errText}>This one can't play inside the app (error {err}).</Text>
-            <Pressable style={styles.pill} onPress={() => Linking.openURL(`https://www.youtube.com/watch?v=${item.id}`)}>
-              <Text style={styles.pillText}>Open in YouTube</Text>
-            </Pressable>
-          </View>
-        ) : active && paused ? (
-          <View style={styles.center} pointerEvents="none">
-            <Text style={styles.paused}>❚❚</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.meta} pointerEvents="box-none">
-          {clip > 0 ? (
-            <Text style={styles.badge}>
-              Preview · {minutes(item.durationSec)} video
-            </Text>
-          ) : null}
-          <Text style={styles.channel} numberOfLines={1}>
-            @{item.channelTitle}
-          </Text>
-          <Text style={styles.title} numberOfLines={2}>
-            {item.title}
-          </Text>
-          {showFull ? (
-            <Pressable style={styles.fullBtn} onPress={() => watchFull(item)}>
-              <Text style={styles.fullText}>▶ Watch full video ({minutes(item.durationSec - Math.floor(position))} left)</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.actions} pointerEvents="box-none">
-          <ActionButton label="♥" caption="Like" on={reaction[item.id] === 'like'} onPress={() => react(item, 'like')} />
-          <ActionButton label="✕" caption="Less" on={reaction[item.id] === 'dislike'} onPress={() => react(item, 'dislike')} />
-          {clip > 0 ? <ActionButton label="⤢" caption="Full" onPress={() => watchFull(item)} /> : null}
-          <ActionButton label="⋯" caption="More" onPress={() => videoMenu(item, player2)} />
-        </View>
-      </View>
-    );
+  // Callbacks for items, kept in a ref so memoised items don't re-render when they change.
+  const actions = useRef<ItemActions>(null as unknown as ItemActions);
+  actions.current = {
+    togglePause: () => setPaused((p) => !p),
+    react,
+    watchFull,
+    more: (v) => videoMenu(v, player2),
+    progress: (id, s) => (watched.current[id] = (watched.current[id] ?? 0) + s),
+    error: (id, c) => setFailed((f) => ({ ...f, [id]: c })),
   };
+
+  const renderItem = useCallback(
+    ({ item, index: i }: { item: Video; index: number }) => (
+      <FeedItem
+        video={item}
+        height={height}
+        active={i === index}
+        playing={playing}
+        paused={i === index && paused}
+        clip={clipFor(item)}
+        reaction={reaction[item.id]}
+        error={failed[item.id]}
+        playerRef={player}
+        actions={actions}
+      />
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [height, index, playing, paused, reaction, failed, settings.maxSeconds, settings.clipSeconds],
+  );
 
   return (
     <View style={styles.root} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
@@ -262,7 +223,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
           data={items}
           keyExtractor={(v) => v.id}
           renderItem={renderItem}
-          extraData={[index, paused, reaction, failed, visible, position]}
+          extraData={renderItem}
           pagingEnabled
           decelerationRate="fast"
           snapToInterval={height}
@@ -302,6 +263,97 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
     </View>
   );
 }
+
+interface ItemActions {
+  togglePause: () => void;
+  react: (v: Video, action: 'like' | 'dislike') => void;
+  watchFull: (v: Video, position: number) => void;
+  more: (v: Video) => void;
+  progress: (id: string, seconds: number) => void;
+  error: (id: string, code: number) => void;
+}
+
+interface ItemProps {
+  video: Video;
+  height: number;
+  active: boolean;
+  playing: boolean;
+  paused: boolean;
+  clip: number;
+  reaction?: 'like' | 'dislike';
+  error?: number;
+  playerRef: React.RefObject<PlayerHandle | null>;
+  actions: React.RefObject<ItemActions>;
+}
+
+/**
+ * One page of the feed. Memoised, and it keeps the playback position to itself, so the
+ * once-a-second position updates re-render only the video you're watching, not the list.
+ */
+const FeedItem = memo(function FeedItem({ video: item, height, active, playing, paused, clip, reaction, error: err, playerRef, actions }: ItemProps) {
+  const [position, setPosition] = useState(0);
+  useEffect(() => {
+    if (!active) setPosition(0);
+  }, [active]);
+  const a = () => actions.current!;
+  const showFull = active && clip > 0 && position >= Math.max(0, clip - 15);
+
+  return (
+    <View style={{ height, backgroundColor: '#000' }}>
+      {active && !err ? (
+        <ShortPlayer
+          ref={playerRef}
+          videoId={item.id}
+          playing={playing}
+          clipSeconds={clip}
+          onProgress={(s) => a().progress(item.id, s)}
+          onTime={clip > 0 ? setPosition : undefined}
+          onError={(c) => a().error(item.id, c)}
+        />
+      ) : (
+        <Image source={{ uri: item.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={err ? 8 : 0} />
+      )}
+
+      {/* Transparent layer: tap to pause/resume, and lets swipes reach the list instead of the player. */}
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => a().togglePause()} />
+
+      {err ? (
+        <View style={styles.center} pointerEvents="box-none">
+          <Text style={styles.errText}>This one can't play inside the app (error {err}).</Text>
+          <Pressable style={styles.pill} onPress={() => Linking.openURL(`https://www.youtube.com/watch?v=${item.id}`)}>
+            <Text style={styles.pillText}>Open in YouTube</Text>
+          </Pressable>
+        </View>
+      ) : paused ? (
+        <View style={styles.center} pointerEvents="none">
+          <Text style={styles.paused}>❚❚</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.meta} pointerEvents="box-none">
+        {clip > 0 ? <Text style={styles.badge}>Preview · {minutes(item.durationSec)} video</Text> : null}
+        <Text style={styles.channel} numberOfLines={1}>
+          @{item.channelTitle}
+        </Text>
+        <Text style={styles.title} numberOfLines={2}>
+          {item.title}
+        </Text>
+        {showFull ? (
+          <Pressable style={styles.fullBtn} onPress={() => a().watchFull(item, position)}>
+            <Text style={styles.fullText}>▶ Watch full video ({minutes(item.durationSec - Math.floor(position))} left)</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <View style={styles.actions} pointerEvents="box-none">
+        <ActionButton label="♥" caption="Like" on={reaction === 'like'} onPress={() => a().react(item, 'like')} />
+        <ActionButton label="✕" caption="Less" on={reaction === 'dislike'} onPress={() => a().react(item, 'dislike')} />
+        {clip > 0 ? <ActionButton label="⤢" caption="Full" onPress={() => a().watchFull(item, position)} /> : null}
+        <ActionButton label="⋯" caption="More" onPress={() => a().more(item)} />
+      </View>
+    </View>
+  );
+});
 
 function ActionButton({ label, caption, on, onPress }: { label: string; caption: string; on?: boolean; onPress: () => void }) {
   return (

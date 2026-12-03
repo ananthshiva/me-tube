@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, View }
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setupMood } from './agent/feed';
 import { deleteMoodData, loadActiveMoodId, loadMoods, Mood, newMoodId, saveActiveMoodId, saveMoods } from './agent/moods';
+import { ActionSheetHost } from './components/ActionSheet';
 import { MoodEditor } from './components/MoodEditor';
 import { PlayerModal } from './components/PlayerModal';
 import { library } from './library';
@@ -163,6 +164,7 @@ function Shell() {
         </View>
 
         <PlayerModal current={nowPlaying} onPlay={playerApi.play} onClose={() => setNowPlaying(null)} />
+        <ActionSheetHost />
         <MoodEditor visible={editing !== undefined} initial={editing ?? null} onCancel={() => setEditing(undefined)} onSave={saveMood} />
 
         <View style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 8) }, keyboardOpen && styles.hidden]}>

@@ -1,5 +1,6 @@
-import { Alert, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { library } from '../library';
+import { showActions } from './ActionSheet';
 import { PlayerApi } from '../player';
 import { colors } from '../theme';
 import { Video } from '../youtube/types';
@@ -7,14 +8,13 @@ import { fmtDuration } from './PlayerModal';
 
 /** The "⋯" menu used everywhere a video appears. */
 export function videoMenu(v: Video, player: PlayerApi, extra: { text: string; onPress: () => void }[] = []) {
-  Alert.alert(v.title, `@${v.channelTitle} · ${fmtDuration(v.durationSec)}`, [
+  showActions(v.title, `@${v.channelTitle} · ${fmtDuration(v.durationSec)}`, [
     { text: 'Play now', onPress: () => player.play(v) },
     { text: 'Play next', onPress: () => library.playNext(v) },
     { text: 'Add to queue', onPress: () => library.addToQueue(v) },
     { text: 'Watch later', onPress: () => library.add('later', v) },
     ...extra,
     { text: 'Open in YouTube', onPress: () => Linking.openURL(`https://www.youtube.com/watch?v=${v.id}`) },
-    { text: 'Cancel', style: 'cancel' },
   ]);
 }
 
