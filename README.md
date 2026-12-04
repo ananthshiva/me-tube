@@ -1,11 +1,30 @@
 # me-tube
 
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
+
 A personal YouTube Shorts app whose feed is picked by an AI agent. You tell the agent what you like in plain words, it turns that into YouTube searches, ranks what comes back, and learns from your likes, skips and watch time.
 
 - **No server.** The phone calls YouTube and the AI directly with your own keys.
 - **AI: Gemini (free), Claude or OpenAI.** The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
 - **Playback uses YouTube's official IFrame player**, so videos play the way YouTube allows embeds to play.
-- Personal use only. Keys stay on your phone.
+- Keys stay on your phone. Nothing is sent anywhere except YouTube and the AI provider you pick.
+- Source-available under the [PolyForm Noncommercial License](LICENSE.md): free to use, study and modify for any noncommercial purpose.
+
+## Screenshots
+
+<!-- Add screenshots to docs/screenshots/ and replace the placeholders below. -->
+
+| Feed | Moods | Agent | Settings |
+|---|---|---|---|
+| _coming soon_ | _coming soon_ | _coming soon_ | _coming soon_ |
+
+## What you need
+
+- A **YouTube Data API v3 key** (free, from Google Cloud).
+- An **AI key** from one of: **Gemini** (free tier, from Google AI Studio), **Claude** (Anthropic) or **OpenAI**.
+- Node.js 20+ and the Expo Go app to try it, or a free Expo account to build an Android `.apk`.
+
+How to get each key is under [Getting the two keys](#getting-the-two-keys). You use your own keys and your own quota; this project doesn't provide any.
 
 ## Run it on your phone (about 10 minutes)
 
@@ -187,3 +206,25 @@ npm run typecheck  # TypeScript
 ```
 
 GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/ci.yml`).
+
+## Disclaimer
+
+me-tube is an independent project. It is **not affiliated with, endorsed by, or sponsored by YouTube or Google LLC**, or by Anthropic or OpenAI. YouTube and Gemini are trademarks of Google LLC.
+
+Videos are played through YouTube's official embedded player and fetched with the official YouTube Data API using your own key. By using this app you agree to follow the [YouTube Terms of Service](https://www.youtube.com/t/terms) and the [YouTube API Services Terms of Service](https://developers.google.com/youtube/terms/api-services-terms-of-service), as well as the terms of whichever AI provider you use. You are responsible for your own API keys, usage and quota.
+
+## License
+
+me-tube is **source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). In short:
+
+- You **may** use, copy, modify and share it for any noncommercial purpose: personal use, study, research, hobby projects, and use by charities, schools and public bodies.
+- You **may not** use it, or anything built from it, for commercial purposes, such as selling it, publishing it in an app store for profit, or running it as a paid service.
+- Anyone you share it with must receive the license terms and the `Required Notice` line at the top of [LICENSE.md](LICENSE.md).
+
+This is not an OSI-approved open-source license. For commercial use, contact the author.
+
+## Credits
+
+Created and maintained by **Ananth** ([@ananthshiva](https://github.com/ananthshiva)).
+
+If you build on me-tube or share it, please credit the original project and link back to https://github.com/ananthshiva/me-tube.
