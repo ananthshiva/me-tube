@@ -1,7 +1,7 @@
 import { loadJSON, pruneOlderThan, saveJSON } from '../storage';
 import { parseDuration } from './duration';
 import { CachedSearch, planSearch } from './plan';
-import { addQuota, canSpend, SEARCH_COST } from './quota';
+import { addQuota, canSpend, markQuotaExhausted, SEARCH_COST } from './quota';
 import { slimVideo, Video } from './types';
 
 const BASE = 'https://www.googleapis.com/youtube/v3';
@@ -18,7 +18,11 @@ async function get(path: string, params: Record<string, string>, key: string) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const reason = data?.error?.errors?.[0]?.reason;
-    if (reason === 'quotaExceeded') throw new QuotaExhaustedError();
+    if (reason === 'quotaExceeded') {
+      // Our own counter can be behind (the same key used elsewhere); trust YouTube and stop searching.
+      await markQuotaExhausted().catch(() => {});
+      throw new QuotaExhaustedError();
+    }
     throw new Error(`YouTube ${res.status}: ${data?.error?.message ?? res.statusText}`);
   }
   return data;

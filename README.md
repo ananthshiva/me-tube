@@ -120,7 +120,10 @@ You react: ♥ like · ✕ less like this · swipe away fast (skip) · watch · 
      queries from the new reactions + query yields, and leaves a note in the Agent chat
 ```
 
-If the LLM is rate-limited or unavailable, ranking falls back to keyword matching so the feed keeps working.
+### When limits run out
+
+- **AI busy or out of free requests** (any provider): Gemini first retries and switches to Flash-Lite; Claude and OpenAI retry twice. If it still fails, the feed shows a short note and ranks by keywords, and the app leaves the AI alone for 5 minutes instead of retrying on every video and reaction. Switching provider or pasting a new key lifts that pause at once. Agent chat shows the error, and your message stays in the chat. A mood created while the AI is down gets simple searches from its description and is redone by the AI once it's back.
+- **YouTube searches used up:** the feed keeps playing from searches already saved on the phone and free channel feeds, then shows "Today's YouTube search quota is used up" until it resets (1:30 PM IST). If YouTube says the quota is gone before the app's own counter does (for example, the same key is used elsewhere), the app believes YouTube and stops searching for the day. Pasted links and already-loaded videos still play.
 
 ### Watch history, and what the AI sees
 

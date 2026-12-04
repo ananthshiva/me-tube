@@ -26,6 +26,12 @@ export async function addQuota(units: number): Promise<void> {
   await updateJSON<QuotaState>(KEY, { day, used: 0 }, (q) => ({ day, used: (q.day === day ? q.used : 0) + units }));
 }
 
+/** YouTube said the quota is used up (e.g. the key is also used elsewhere): stop searching until reset. */
+export async function markQuotaExhausted(): Promise<void> {
+  const day = quotaDay();
+  await updateJSON<QuotaState>(KEY, { day, used: 0 }, () => ({ day, used: DAILY_QUOTA }));
+}
+
 export async function canSpend(units: number): Promise<boolean> {
   return (await quotaUsed()) + units <= DAILY_QUOTA - RESERVE;
 }

@@ -17,6 +17,8 @@ export interface Profile {
   builtFor?: string;
   /** Searches that come straight from the mood description or the user's own words. Refining from reactions can add to these but never drop them. */
   core?: string[];
+  /** Built from the description without the AI (it was unavailable); rebuilt properly once it's back. */
+  basic?: boolean;
 }
 
 export const EMPTY_PROFILE: Profile = {
