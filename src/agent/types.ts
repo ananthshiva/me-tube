@@ -9,6 +9,16 @@ export interface Profile {
   /** Topics/keywords to keep out of the feed. */
   avoid: string[];
   updatedAt: number;
+  /**
+   * The mood description this profile was built from. If it doesn't match the mood's current
+   * description (or is missing, for profiles saved by older versions), the profile is rebuilt
+   * before the feed uses it, so stale or drifted preferences can't feed a mood.
+   */
+  builtFor?: string;
+  /** Searches that come straight from the mood description or the user's own words. Refining from reactions can add to these but never drop them. */
+  core?: string[];
+  /** Built from the description without the AI (it was unavailable); rebuilt properly once it's back. */
+  basic?: boolean;
 }
 
 export const EMPTY_PROFILE: Profile = {

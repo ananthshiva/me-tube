@@ -1,8 +1,8 @@
-import { loadJSON, saveJSON } from '../storage';
+import { loadJSON, pruneOlderThan, saveJSON } from '../storage';
 import { parseDuration } from './duration';
 import { CachedSearch, planSearch } from './plan';
-import { addQuota, canSpend, SEARCH_COST } from './quota';
-import { Video } from './types';
+import { addQuota, canSpend, markQuotaExhausted, SEARCH_COST } from './quota';
+import { slimVideo, Video } from './types';
 
 const BASE = 'https://www.googleapis.com/youtube/v3';
 
@@ -18,7 +18,11 @@ async function get(path: string, params: Record<string, string>, key: string) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const reason = data?.error?.errors?.[0]?.reason;
-    if (reason === 'quotaExceeded') throw new QuotaExhaustedError();
+    if (reason === 'quotaExceeded') {
+      // Our own counter can be behind (the same key used elsewhere); trust YouTube and stop searching.
+      await markQuotaExhausted().catch(() => {});
+      throw new QuotaExhaustedError();
+    }
     throw new Error(`YouTube ${res.status}: ${data?.error?.message ?? res.statusText}`);
   }
   return data;
@@ -136,12 +140,14 @@ export async function channelUploads(channelId: string, key: string, seen: Set<s
   return ids.filter((id) => !seen.has(id));
 }
 
+const VIDEO_CACHE_CAP = 2000;
+
 /** Full details for up to 50 ids per call (1 quota unit each call). Cached forever on the phone. */
 export async function getVideos(ids: string[], key: string): Promise<Video[]> {
   const out: Video[] = [];
   const missing: string[] = [];
   const cache = await loadJSON<Record<string, Video>>('yt:videos', {});
-  for (const id of ids) (cache[id] ? out.push(cache[id]) : missing.push(id));
+  for (const id of ids) (cache[id] ? out.push(slimVideo(cache[id])) : missing.push(id));
 
   for (let i = 0; i < missing.length; i += 50) {
     const batch = missing.slice(i, i + 50);
@@ -149,7 +155,7 @@ export async function getVideos(ids: string[], key: string): Promise<Video[]> {
     const data = await get('videos', { part: 'snippet,contentDetails,statistics,status', id: batch.join(',') }, key);
     for (const it of data.items ?? []) {
       if (it.status?.embeddable === false) continue;
-      const v: Video = {
+      const v: Video = slimVideo({
         id: it.id,
         title: it.snippet?.title ?? '',
         description: it.snippet?.description ?? '',
@@ -160,15 +166,26 @@ export async function getVideos(ids: string[], key: string): Promise<Video[]> {
         durationSec: parseDuration(it.contentDetails?.duration),
         views: Number(it.statistics?.viewCount ?? 0),
         publishedAt: it.snippet?.publishedAt ?? '',
-      };
+      });
       cache[v.id] = v;
       out.push(v);
     }
   }
-  // Keep the detail cache from growing without bound.
-  const entries = Object.entries(cache);
-  await saveJSON('yt:videos', Object.fromEntries(entries.slice(-3000)));
+  // Keep the detail cache small: under ~1 MB, well inside what Android storage reads back.
+  const entries = Object.entries(cache).map(([id, v]) => [id, slimVideo(v)] as const);
+  await saveJSON('yt:videos', Object.fromEntries(entries.slice(-VIDEO_CACHE_CAP)));
   return out;
+}
+
+/**
+ * Drops caches that are past use, so storage doesn't fill up over months: Search-tab pages
+ * after 24 h, channel uploads after 6 h, and feed searches not touched for 2 weeks (a later
+ * search for the same words simply starts fresh; seen videos are still skipped).
+ */
+export async function pruneCaches(): Promise<void> {
+  await pruneOlderThan('yt:manual:', MANUAL_TTL_MS);
+  await pruneOlderThan('yt:uploads:', UPLOADS_TTL_MS);
+  await pruneOlderThan('yt:search:', 14 * 24 * 3600_000);
 }
 
 /** Cheap call used by the Settings "Test" button (1 unit). */

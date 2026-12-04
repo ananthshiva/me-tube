@@ -3,7 +3,7 @@
 A personal YouTube Shorts app whose feed is picked by an AI agent. You tell the agent what you like in plain words, it turns that into YouTube searches, ranks what comes back, and learns from your likes, skips and watch time.
 
 - **No server.** The phone calls YouTube and the AI directly with your own keys.
-- **AI: Gemini (free) for now**, Claude later. The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
+- **AI: Gemini (free), Claude or OpenAI.** The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
 - **Playback uses YouTube's official IFrame player**, so videos play the way YouTube allows embeds to play.
 - Personal use only. Keys stay on your phone.
 
@@ -64,7 +64,7 @@ iPhone: a standalone install needs a paid Apple developer account, so keep using
 | Mix | Shorts plus 4–20 minute videos |
 | Full videos | Only longer videos (4 min to 3 h) |
 
-The agent turns the description into that mood's own searches. Each mood keeps its own preferences, Agent chat and learning, so likes in *Gym* don't change *Chill*. Tap a mood to switch; the feed you left is kept, so switching back is instant. Long-press a mood to edit or delete it. The Agent tab always talks about the mood you're in.
+The agent turns the description into that mood's own searches. Each mood keeps its own preferences, Agent chat and learning, so likes, dislikes and skips in *Gym* never change *Chill*. The only thing moods share is the list of videos you've already seen, so nothing repeats. Tap a mood to switch; the feed you left is kept, so switching back is instant. Long-press a mood to edit or delete it. The Agent tab always talks about the mood you're in.
 
 **Longer videos** play as a looping preview of the first *Preview length* seconds (default 60, in Settings). Near the end of the preview a **▶ Watch full video (X min left)** button appears, and the **⤢ Full** button works any time. Either one opens the whole video with YouTube's normal controls, picking up where the preview was. Choosing to watch in full is the strongest "more like this" signal the agent gets.
 
@@ -115,23 +115,30 @@ Feed needs more:
   5. Learn          per-query yield (kept / returned): weak queries drop out of rotation
 
 You react: ♥ like · ✕ less like this · swipe away fast (skip) · watch · watch full
-  ─► channel affinity updates instantly
+  ─► this mood's channel scores update instantly (other moods are untouched)
   ─► every 15 reactions (sooner if half the queries are weak), the LLM rewrites the mood's
      queries from the new reactions + query yields, and leaves a note in the Agent chat
 ```
 
-If the LLM is rate-limited or unavailable, ranking falls back to keyword matching so the feed keeps working.
+### When limits run out
+
+- **AI busy or out of free requests** (any provider): Gemini first retries and switches to Flash-Lite; Claude and OpenAI retry twice. If it still fails, the feed shows a short note and ranks by keywords, and the app leaves the AI alone for 5 minutes instead of retrying on every video and reaction. Switching provider or pasting a new key lifts that pause at once. Agent chat shows the error, and your message stays in the chat. A mood created while the AI is down gets simple searches from its description and is redone by the AI once it's back.
+- **YouTube searches used up:** the feed keeps playing from searches already saved on the phone and free channel feeds, then shows "Today's YouTube search quota is used up" until it resets (1:30 PM IST). If YouTube says the quota is gone before the app's own counter does (for example, the same key is used elsewhere), the app believes YouTube and stops searching for the day. Pasted links and already-loaded videos still play.
 
 ### Watch history, and what the AI sees
 
 - **Seen videos** are a list of video IDs on the phone (up to 10,000, about 110 KB), shared by all moods. Every result is checked against it *before* ranking, so a repeat never costs an AI call. Videos that were filtered out or ranked low are marked seen too, so they're never fetched again.
 - **Searches don't re-fetch what you've seen**: each search's unseen results are kept on the phone and used up first. After that the app continues to the next page instead of repeating page 1. When every page is used, it asks YouTube only for videos uploaded since the last search.
 - **Reactions** (like, skip, watch, full) are kept per mood, up to the last 200. The AI never gets this list. Each update sends only the reactions since the previous update (at most 30, one short line each), plus each query's kept rate. The AI then folds them into the mood's profile.
+- **A mood can't drift into another topic.** Each mood remembers the description its searches were built from. If they don't match (an edit, or data from an older version), the mood is rebuilt from its description before the feed uses it. The searches from your description and your own chat messages are the mood's core: learning from reactions can add searches and channels you liked *in that mood*, but never removes the core, and never makes up more than half the rotation. Reactions are credited to the mood a video was picked for, even if you switch moods mid-video.
 - **Every AI call stays small**: ranking sends the mood's 1–3 sentence summary, the avoid-list, the names of up to 15 liked/disliked channels, and 30 short video entries. Its size doesn't grow with how much you've watched.
 
-## Switching to Claude later
+## Switching to Claude or OpenAI
 
-Settings → AI agent → **Claude**, paste an Anthropic key from [console.anthropic.com](https://console.anthropic.com/settings/keys). The model defaults to `claude-haiku-5-5`. Nothing else changes: both providers implement `src/llm/types.ts`.
+- **Claude:** Settings → AI agent → **Claude**, paste an Anthropic key from [console.anthropic.com](https://console.anthropic.com/settings/keys). The model defaults to `claude-haiku-5-5`.
+- **OpenAI:** Settings → AI agent → **OpenAI**, paste a key from [platform.openai.com/api-keys](https://platform.openai.com/api-keys) (the account needs API credit; a ChatGPT subscription doesn't include it). The model defaults to `gpt-5-mini`; any chat model name works.
+
+Tap **Test AI key**, then **Save**. Nothing else changes: every provider implements `src/llm/types.ts`.
 
 To add another provider, implement `LLMProvider.complete()` in `src/llm/` and add a case to `createProvider()` in `src/llm/index.ts`.
 
@@ -139,7 +146,7 @@ To add another provider, implement `LLMProvider.complete()` in `src/llm/` and ad
 
 | Path | What it does |
 |---|---|
-| `src/llm/` | `LLMProvider` interface, Gemini (REST) and Claude (Messages API over fetch) providers |
+| `src/llm/` | `LLMProvider` interface, Gemini (REST), Claude (Messages API) and OpenAI (Chat Completions) providers, all over fetch |
 | `src/youtube/` | Data API calls, 24h search cache, video detail cache, daily quota counter |
 | `src/agent/agent.ts` | The three prompts: chat → profile, batch ranking, refine-from-feedback |
 | `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue), mood setup |

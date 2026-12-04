@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadJSON, saveJSON } from './storage';
-import { Video } from './youtube/types';
+import { slimVideo, Video } from './youtube/types';
 
 /**
  * Your personal lists, stored on the phone:
@@ -25,12 +25,19 @@ const listeners = new Set<(l: Library) => void>();
 
 async function ensureLoaded() {
   if (loaded) return;
-  state = { ...state, ...(await loadJSON<Partial<Library>>(KEY, {})) };
+  const saved = await loadJSON<Partial<Library>>(KEY, {});
+  // Merge rather than replace: anything added before loading finished is kept.
+  const merged = { ...state };
+  for (const k of Object.keys(CAPS) as (keyof Library)[]) {
+    const extra = state[k].filter((v) => !(saved[k] ?? []).some((x) => x.id === v.id));
+    merged[k] = [...extra, ...(saved[k] ?? [])].map(slimVideo);
+  }
+  state = merged;
   loaded = true;
 }
 
 function commit(next: Library) {
-  state = next;
+  state = { queue: next.queue.map(slimVideo), later: next.later.map(slimVideo), liked: next.liked.map(slimVideo), history: next.history.map(slimVideo) };
   listeners.forEach((fn) => fn(state));
   saveJSON(KEY, state).catch(() => {});
 }

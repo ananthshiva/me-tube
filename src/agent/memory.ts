@@ -1,7 +1,7 @@
-import { loadJSON, saveJSON } from '../storage';
+import { loadJSON, saveJSON, updateJSON } from '../storage';
 import { DEFAULT_MOOD_ID } from './moods';
-import { AFFINITY_DELTA, QueryStats } from './scoring';
-import { ChannelAffinity, ChatMessage, EMPTY_PROFILE, FeedbackEvent, Profile } from './types';
+import { QueryStats } from './scoring';
+import { ChatMessage, EMPTY_PROFILE, FeedbackEvent, Profile } from './types';
 
 /**
  * Watch history is kept small on purpose:
@@ -23,8 +23,8 @@ async function loadMood<T>(mood: string, name: string, legacyKey: string, fallba
 
 /**
  * Everything the agent remembers, stored on the phone.
- * Profile, chat, reactions and search rotation are per mood. Channel affinity and the
- * "already seen" list are shared, so a video never repeats across moods.
+ * Everything that shapes a feed (profile, chat, reactions, channel likes/dislikes, search
+ * rotation) is per mood. Only the "already seen" list is shared, so a video never repeats.
  */
 export const memory = {
   profile: (mood: string) => loadMood<Profile>(mood, 'profile', 'agent:profile', EMPTY_PROFILE),
@@ -34,29 +34,21 @@ export const memory = {
   saveChat: (mood: string, c: ChatMessage[]) => saveJSON(k(mood, 'chat'), c.slice(-60)),
 
   events: (mood: string) => loadMood<FeedbackEvent[]>(mood, 'events', 'agent:events', []),
-  affinity: () => loadJSON<ChannelAffinity>('agent:affinity', {}),
 
   async seen(): Promise<Set<string>> {
     return new Set(await loadJSON<string[]>('agent:seen', []));
   },
   async markSeen(ids: string[]) {
-    const s = await loadJSON<string[]>('agent:seen', []);
-    const merged = Array.from(new Set([...s, ...ids]));
-    await saveJSON('agent:seen', merged.slice(-SEEN_CAP));
+    await updateJSON<string[]>('agent:seen', [], (s) => Array.from(new Set([...s, ...ids])).slice(-SEEN_CAP));
   },
 
   async recordEvent(mood: string, e: FeedbackEvent) {
-    const events = await memory.events(mood);
-    events.push(e);
-    await saveJSON(k(mood, 'events'), events.slice(-EVENTS_CAP));
+    // Start from the legacy list for the default mood, then append without losing a concurrent write.
+    const base = await memory.events(mood);
+    await updateJSON<FeedbackEvent[] | null>(k(mood, 'events'), null, (cur) => [...(cur ?? base), e].slice(-EVENTS_CAP));
 
-    const aff = await memory.affinity();
-    const cur = aff[e.channelId] ?? { title: e.channelTitle, score: 0 };
-    aff[e.channelId] = { title: e.channelTitle, score: cur.score + AFFINITY_DELTA[e.action] };
-    await saveJSON('agent:affinity', aff);
-
-    const pending = (await memory.eventsSinceRefine(mood)) + 1;
-    await saveJSON(k(mood, 'sinceRefine'), pending);
+    const before = await memory.eventsSinceRefine(mood);
+    await updateJSON<number | null>(k(mood, 'sinceRefine'), null, (n) => (n ?? before) + 1);
   },
 
   eventsSinceRefine: (mood: string) => loadMood<number>(mood, 'sinceRefine', 'agent:eventsSinceRefine', 0),

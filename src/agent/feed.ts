@@ -1,14 +1,37 @@
 import { createProvider } from '../llm';
-import { Settings } from '../settings';
+import { activeLlmKey, Settings } from '../settings';
 import { channelUploads, getVideos, QuotaExhaustedError, searchShorts } from '../youtube/api';
 import { Video } from '../youtube/types';
 import { chatWithAgent, rankBatch, refineFromFeedback } from './agent';
+import { anchorRefined, needsRebuild } from './anchor';
 import { memory } from './memory';
 import { Mood } from './moods';
 import { durationFor, finalScore, fitsLength, isWeak, moodAffinity, moodChannels, pickQueries, prefilter, pruneStats, recordYield } from './scoring';
 import { EMPTY_PROFILE, Profile } from './types';
 
 const MAX_SEARCHES = 2;
+
+/**
+ * When the AI fails (rate limit, daily limit, no credit, outage), the feed stops calling it for
+ * a few minutes and runs on keyword ranking instead. Without this, every refill and every
+ * reaction would call it again, wait through retries, and burn more of the free allowance.
+ */
+const AI_PAUSE_MS = 5 * 60_000;
+let aiPausedUntil = 0;
+let aiPauseReason = '';
+/** Which provider + key the pause is for: switching provider or pasting a new key lifts it at once. */
+let aiPausedFor = '';
+let aiCurrent = '';
+function pauseAi(e: unknown) {
+  aiPausedUntil = Date.now() + AI_PAUSE_MS;
+  aiPausedFor = aiCurrent;
+  aiPauseReason = (e as Error)?.message ?? 'unavailable';
+}
+function aiFor(settings: Settings) {
+  aiCurrent = `${settings.provider}:${activeLlmKey(settings)}`;
+  const paused = Date.now() < aiPausedUntil && aiPausedFor === aiCurrent;
+  return paused ? null : createProvider(settings);
+}
 const CHANNELS_PER_REFILL = 2;
 /** If liked channels already supplied this many fresh videos, one discovery search is enough. */
 const POOL_ENOUGH = 20;
@@ -20,6 +43,8 @@ export interface RefillResult {
   videos: Video[];
   /** Human-readable status for the UI, e.g. why nothing came back. */
   notice?: string;
+  /** The mood's profile was rebuilt from its description before searching. */
+  rebuilt?: boolean;
 }
 
 /**
@@ -35,17 +60,22 @@ export interface RefillResult {
 export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<string>): Promise<RefillResult> {
   if (!settings.youtubeKey) return { videos: [], notice: 'Add your YouTube API key in Settings.' };
   const key = settings.youtubeKey.trim();
-  const [profile, globalAffinity, seen, events, stats, cursor] = await Promise.all([
+  // Self-heal: a profile not built from this mood's current description (stale data from an
+  // older version, or an edit that never got applied) is rebuilt before it can pick videos.
+  const stored = await memory.profile(mood.id);
+  // A mood set up while the AI was down got simple searches; upgrade it once the AI is back.
+  const rebuilt = needsRebuild(stored, mood.description) || (!!stored.basic && !!aiFor(settings));
+  if (rebuilt) await setupMood(settings, mood);
+  const [profile, seen, events, stats, cursor] = await Promise.all([
     memory.profile(mood.id),
-    memory.affinity(),
     memory.seen(),
     memory.events(mood.id),
     memory.queryStats(mood.id),
     memory.cursor(mood.id),
   ]);
   for (const id of exclude) seen.add(id);
-  // Likes only help inside the mood they were earned in; dislikes apply everywhere.
-  const affinity = moodAffinity(globalAffinity, events);
+  // Only reactions given in this mood shape this mood's feed; nothing carries over from others.
+  const affinity = moodAffinity(events);
   await memory.saveCursor(mood.id, cursor + MAX_SEARCHES);
 
   /** Where each candidate came from: a query string, or "channel". */
@@ -92,16 +122,21 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
   const rejected = details.filter((v) => !fitting.includes(v) || !prefilter([v], profile, affinity).length).map((v) => v.id);
 
   let llmScores: Record<string, number> = {};
-  const llm = createProvider(settings);
+  const llm = aiFor(settings);
   if (llm && candidates.length) {
     try {
       llmScores = await rankBatch(llm, profile, affinity, candidates, mood);
     } catch (e) {
-      notice = `AI ranking unavailable (${(e as Error).message}); using keyword ranking.`;
+      pauseAi(e);
+      notice = `AI unavailable (${(e as Error).message}). Using keyword ranking for a few minutes.`;
     }
+  } else if (!llm && createProvider(settings) && candidates.length) {
+    notice = `Using keyword ranking while the AI is unavailable (${aiPauseReason}).`;
   }
 
-  const scored = candidates.map((v) => ({ v, score: finalScore(v, profile, affinity, llmScores[v.id]) }));
+  // When the AI ranked this batch, a video it left unscored doesn't get in on keywords alone.
+  const scorable = Object.keys(llmScores).length ? candidates.filter((v) => llmScores[v.id] !== undefined) : candidates;
+  const scored = scorable.map((v) => ({ v, score: finalScore(v, profile, affinity, llmScores[v.id]) }));
   const ranked = scored
     .filter((x) => x.score >= MIN_SCORE)
     .sort((a, b) => b.score - a.score)
@@ -117,11 +152,23 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
   await memory.saveQueryStats(mood.id, pruneStats(nextStats, profile.queries.concat(profile.favoriteChannels.map((c) => `${c} shorts`))));
 
   await memory.markSeen([...candidates.map((v) => v.id), ...rejected]);
-  return { videos: ranked, notice: ranked.length ? notice : notice ?? 'Nothing in this batch matched. Pull down to try again.' };
+  return { rebuilt, videos: ranked, notice: ranked.length ? notice : notice ?? 'Nothing in this batch matched. Pull down to try again.' };
 }
 
 /** After enough reactions in a mood, ask the LLM to fold them into that mood's profile. Returns a chat note or null. */
+const refining = new Set<string>();
 export async function maybeRefine(settings: Settings, mood: Mood): Promise<string | null> {
+  // Reactions come in quickly; without this, two of them could start two AI updates at once.
+  if (refining.has(mood.id)) return null;
+  refining.add(mood.id);
+  try {
+    return await refineNow(settings, mood);
+  } finally {
+    refining.delete(mood.id);
+  }
+}
+
+async function refineNow(settings: Settings, mood: Mood): Promise<string | null> {
   const since = await memory.eventsSinceRefine(mood.id);
   const stats = await memory.queryStats(mood.id);
   const current = await memory.profile(mood.id);
@@ -129,13 +176,22 @@ export async function maybeRefine(settings: Settings, mood: Mood): Promise<strin
   // Refine every 15 reactions, or sooner when half the queries are wasting searches.
   const due = since >= REFINE_EVERY || (since >= 5 && current.queries.length > 0 && weak * 2 >= current.queries.length);
   if (!due) return null;
-  const llm = createProvider(settings);
-  if (!llm) return null;
+  const llm = aiFor(settings);
+  if (!llm) return null; // tried again after the pause; reactions keep counting meanwhile
   const profile = await memory.profile(mood.id);
   if (!profile.queries.length) return null;
   // Only the reactions since the last update go to the AI, never the whole history.
   const recent = (await memory.events(mood.id)).slice(-Math.min(since, 30));
-  const { note, profile: next } = await refineFromFeedback(llm, profile, recent, mood, stats);
+  let res: Awaited<ReturnType<typeof refineFromFeedback>>;
+  try {
+    res = await refineFromFeedback(llm, profile, recent, mood, stats);
+  } catch (e) {
+    pauseAi(e);
+    return null;
+  }
+  const { note, profile: refined } = res;
+  // Reactions can add searches and channels, but never replace what the mood was set up for.
+  const next = anchorRefined(profile, refined, await memory.events(mood.id));
   await memory.saveProfile(mood.id, next);
   await memory.resetRefineCounter(mood.id);
   const chat = await memory.chat(mood.id);
@@ -150,15 +206,27 @@ export function fallbackProfile(mood: Mood): Profile {
     .map((s) => s.trim())
     .filter((s) => s.length > 2)
     .slice(0, 8);
-  return { ...EMPTY_PROFILE, summary: mood.description, queries: parts.length ? parts : [mood.name], updatedAt: Date.now() };
+  const queries = parts.length ? parts : [mood.name];
+  return { ...EMPTY_PROFILE, summary: mood.description, queries, core: queries, builtFor: mood.description, basic: true, updatedAt: Date.now() };
 }
 
 /**
  * Sets up (or re-sets up after an edit) a mood's profile from its description.
  * Uses the LLM when a key is set; otherwise splits the description into searches.
  */
-export async function setupMood(settings: Settings, mood: Mood): Promise<string> {
-  const llm = createProvider(settings);
+const settingUp = new Map<string, Promise<string>>();
+export function setupMood(settings: Settings, mood: Mood): Promise<string> {
+  // The editor and the feed can both ask for the same setup at once; do it only once.
+  const key = `${mood.id}|${mood.description}`;
+  const running = settingUp.get(key);
+  if (running) return running;
+  const p = doSetupMood(settings, mood).finally(() => settingUp.delete(key));
+  settingUp.set(key, p);
+  return p;
+}
+
+async function doSetupMood(settings: Settings, mood: Mood): Promise<string> {
+  const llm = aiFor(settings);
   // Build from scratch: the description defines the mood, so earlier searches, liked channels
   // and chat from a previous description mustn't leak into it.
   const current = EMPTY_PROFILE;
@@ -175,14 +243,17 @@ export async function setupMood(settings: Settings, mood: Mood): Promise<string>
         mood,
       );
       reply = res.reply;
-      profile = res.profile;
+      profile = { ...res.profile, core: res.profile.queries, builtFor: mood.description };
     } catch (e) {
+      pauseAi(e);
       profile = fallbackProfile(mood);
       reply = `I couldn't reach the AI (${(e as Error).message}), so I made simple searches from your description.`;
     }
   } else {
     profile = fallbackProfile(mood);
-    reply = 'I made simple searches from your description. Add an AI key in Settings for smarter picks.';
+    reply = createProvider(settings)
+      ? "The AI is busy or out of free requests right now, so I made simple searches from your description. I'll redo them properly once it's back."
+      : 'I made simple searches from your description. Add an AI key in Settings for smarter picks.';
   }
   await memory.saveProfile(mood.id, profile);
   const chat = await memory.chat(mood.id);

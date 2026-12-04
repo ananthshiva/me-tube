@@ -50,21 +50,16 @@ export function finalScore(v: Video, profile: Profile, affinity: ChannelAffinity
 }
 
 /**
- * Affinity to use inside one mood: likes count only if earned in this mood,
- * dislikes count from anywhere (a channel you never want to see stays out everywhere).
+ * Channel affinity for one mood, built only from reactions given in that mood: likes, dislikes,
+ * skips and watches in other moods have no effect here. (Only "already seen" is shared, so a
+ * video never repeats.)
  */
-export function moodAffinity(
-  global: ChannelAffinity,
-  events: { channelId: string; channelTitle: string; action: FeedbackAction }[],
-): ChannelAffinity {
+export function moodAffinity(events: { channelId: string; channelTitle: string; action: FeedbackAction }[]): ChannelAffinity {
   const out: ChannelAffinity = {};
-  for (const [id, a] of Object.entries(global)) if (a.score < 0) out[id] = { ...a };
-  const local: ChannelAffinity = {};
   for (const e of events) {
-    const cur = local[e.channelId] ?? { title: e.channelTitle, score: 0 };
-    local[e.channelId] = { title: e.channelTitle, score: cur.score + AFFINITY_DELTA[e.action] };
+    const cur = out[e.channelId] ?? { title: e.channelTitle, score: 0 };
+    out[e.channelId] = { title: e.channelTitle, score: cur.score + AFFINITY_DELTA[e.action] };
   }
-  for (const [id, a] of Object.entries(local)) if (a.score > 0 && !(out[id]?.score < 0)) out[id] = a;
   return out;
 }
 
