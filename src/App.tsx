@@ -16,8 +16,11 @@ import { AgentScreen } from './screens/AgentScreen';
 import { FeedScreen } from './screens/FeedScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { activeLlmKey, loadSettings, saveSettings, Settings } from './settings';
+import { updateSecretsForScrubbing } from './telemetry';
 import { colors } from './theme';
 import { pruneCaches } from './youtube/api';
+
+const secretsOf = (s: Settings) => [s.geminiKey, s.anthropicKey, s.openaiKey, s.youtubeKey];
 
 type Tab = 'feed' | 'search' | 'library' | 'agent' | 'settings';
 
@@ -59,6 +62,7 @@ function Shell() {
       setActiveId(list.some((m) => m.id === id) ? id : list[0].id);
     });
     loadSettings().then((s) => {
+      updateSecretsForScrubbing(secretsOf(s));
       setSettings(s);
       // First run: send people to settings, then to the agent.
       if (!s.youtubeKey || !activeLlmKey(s)) setTab('settings');
@@ -90,6 +94,7 @@ function Shell() {
 
   const save = async (s: Settings) => {
     await saveSettings(s);
+    updateSecretsForScrubbing(secretsOf(s));
     setSettings(s);
   };
 
