@@ -1,4 +1,4 @@
-import { loadJSON, saveJSON } from '../storage';
+import { loadJSON, updateJSON } from '../storage';
 
 /** YouTube Data API v3 default quota is 10,000 units/day; a search costs 100, a videos.list call costs 1. */
 export const DAILY_QUOTA = 10_000;
@@ -22,8 +22,8 @@ export async function quotaUsed(): Promise<number> {
 }
 
 export async function addQuota(units: number): Promise<void> {
-  const used = await quotaUsed();
-  await saveJSON(KEY, { day: quotaDay(), used: used + units });
+  const day = quotaDay();
+  await updateJSON<QuotaState>(KEY, { day, used: 0 }, (q) => ({ day, used: (q.day === day ? q.used : 0) + units }));
 }
 
 export async function canSpend(units: number): Promise<boolean> {

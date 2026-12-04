@@ -97,7 +97,7 @@ export function FeedScreen({ settings, visible, profileVersion, moods, mood, onS
   useEffect(() => {
     const cur = itemsRef.current.length ? indexRef.current : -1;
     refill(cur); // keeps the video you're on, replaces what's queued after it
-  }, [profileVersion, settings.youtubeKey, settings.geminiKey, settings.anthropicKey, settings.provider]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [profileVersion, settings.youtubeKey, settings.geminiKey, settings.anthropicKey, settings.openaiKey, settings.provider]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Switching moods: park this mood's upcoming videos, bring up the other mood's.
   const shownMood = useRef(mood);

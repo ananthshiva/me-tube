@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardSafe } from '../components/KeyboardSafe';
 import { createProvider } from '../llm';
-import { ProviderId, Settings } from '../settings';
+import { DEFAULT_SETTINGS, ProviderId, Settings } from '../settings';
 import { removeKeys, removeWhere } from '../storage';
 import { colors } from '../theme';
 import { testYoutubeKey } from '../youtube/api';
 import { DAILY_QUOTA, quotaUsed } from '../youtube/quota';
+
+const PROVIDER_LABEL: Record<ProviderId, string> = { gemini: 'Gemini (free)', anthropic: 'Claude', openai: 'OpenAI' };
 
 interface Props {
   settings: Settings;
@@ -69,9 +71,9 @@ export function SettingsScreen({ settings, onSave }: Props) {
       <ScrollView style={styles.root} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
         <Section title="AI agent">
           <View style={styles.segment}>
-            {(['gemini', 'anthropic'] as ProviderId[]).map((p) => (
+            {(['gemini', 'anthropic', 'openai'] as ProviderId[]).map((p) => (
               <Pressable key={p} style={[styles.segBtn, s.provider === p && styles.segOn]} onPress={() => set('provider', p)}>
-                <Text style={styles.segText}>{p === 'gemini' ? 'Gemini (free)' : 'Claude'}</Text>
+                <Text style={styles.segText}>{PROVIDER_LABEL[p]}</Text>
               </Pressable>
             ))}
           </View>
@@ -80,6 +82,12 @@ export function SettingsScreen({ settings, onSave }: Props) {
               <Field label="Gemini API key" value={s.geminiKey} onChange={(v) => set('geminiKey', v)} secret />
               <Field label="Model" value={s.geminiModel} onChange={(v) => set('geminiModel', v)} />
               <Link text="Get a free key at aistudio.google.com/apikey" url="https://aistudio.google.com/apikey" />
+            </>
+          ) : s.provider === 'openai' ? (
+            <>
+              <Field label="OpenAI API key" value={s.openaiKey} onChange={(v) => set('openaiKey', v)} secret />
+              <Field label="Model" value={s.openaiModel} onChange={(v) => set('openaiModel', v)} />
+              <Link text="Get a key at platform.openai.com/api-keys" url="https://platform.openai.com/api-keys" />
             </>
           ) : (
             <>
@@ -103,11 +111,11 @@ export function SettingsScreen({ settings, onSave }: Props) {
         </Section>
 
         <Section title="Feed">
-          <Field label="Longest Short (seconds)" value={String(s.maxSeconds)} onChange={(v) => set('maxSeconds', Number(v.replace(/\D/g, '')) || 60)} numeric />
+          <Field label="Longest Short (seconds)" value={s.maxSeconds ? String(s.maxSeconds) : ''} onChange={(v) => set('maxSeconds', Number(v.replace(/\D/g, '')))} numeric />
           <Field
             label="Preview length for full videos (seconds)"
-            value={String(s.clipSeconds)}
-            onChange={(v) => set('clipSeconds', Number(v.replace(/\D/g, '')) || 60)}
+            value={s.clipSeconds ? String(s.clipSeconds) : ''}
+            onChange={(v) => set('clipSeconds', Number(v.replace(/\D/g, '')))}
             numeric
           />
           <Field label="Language code (e.g. en, hi, ta; blank = any)" value={s.language} onChange={(v) => set('language', v.trim().toLowerCase())} />
@@ -116,13 +124,18 @@ export function SettingsScreen({ settings, onSave }: Props) {
           {status.reset ? <Text style={styles.status}>{status.reset}</Text> : null}
         </Section>
 
-        <Pressable style={[styles.save, !dirty && { opacity: 0.4 }]} disabled={!dirty} onPress={() => onSave(s)}>
+        <Pressable style={[styles.save, !dirty && { opacity: 0.4 }]} disabled={!dirty} onPress={() => onSave(cleanNumbers(s))}>
           <Text style={styles.saveText}>{dirty ? 'Save' : 'Saved'}</Text>
         </Pressable>
         <Text style={styles.footnote}>Keys are stored only on this phone and sent only to Google / Anthropic.</Text>
       </ScrollView>
     </KeyboardSafe>
   );
+}
+
+/** Number fields may be empty while typing; an empty or zero value falls back to the default when saved. */
+function cleanNumbers(s: Settings): Settings {
+  return { ...s, maxSeconds: s.maxSeconds || DEFAULT_SETTINGS.maxSeconds, clipSeconds: s.clipSeconds || DEFAULT_SETTINGS.clipSeconds };
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

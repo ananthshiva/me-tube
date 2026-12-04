@@ -15,8 +15,9 @@ import { Video } from './youtube/types';
 import { AgentScreen } from './screens/AgentScreen';
 import { FeedScreen } from './screens/FeedScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
-import { loadSettings, saveSettings, Settings } from './settings';
+import { activeLlmKey, loadSettings, saveSettings, Settings } from './settings';
 import { colors } from './theme';
+import { pruneCaches } from './youtube/api';
 
 type Tab = 'feed' | 'search' | 'library' | 'agent' | 'settings';
 
@@ -52,6 +53,7 @@ function Shell() {
   );
 
   useEffect(() => {
+    pruneCaches().catch(() => {});
     Promise.all([loadMoods(), loadActiveMoodId()]).then(([list, id]) => {
       setMoods(list);
       setActiveId(list.some((m) => m.id === id) ? id : list[0].id);
@@ -59,7 +61,7 @@ function Shell() {
     loadSettings().then((s) => {
       setSettings(s);
       // First run: send people to settings, then to the agent.
-      if (!s.youtubeKey || !(s.geminiKey || s.anthropicKey)) setTab('settings');
+      if (!s.youtubeKey || !activeLlmKey(s)) setTab('settings');
     });
   }, []);
 

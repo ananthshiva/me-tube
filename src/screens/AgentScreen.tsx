@@ -57,7 +57,7 @@ export function AgentScreen({ settings, mood, chatVersion, onProfileChanged }: P
     setChat(history);
     setText('');
     if (!llm) {
-      setChat([...history, { role: 'agent', text: 'Add your Gemini API key in Settings first, then tell me again.', at: Date.now() }]);
+      setChat([...history, { role: 'agent', text: 'Add an AI key in Settings first (Gemini, Claude or OpenAI), then tell me again.', at: Date.now() }]);
       return;
     }
     setBusy(true);

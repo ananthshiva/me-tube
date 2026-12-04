@@ -129,7 +129,19 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
 }
 
 /** After enough reactions in a mood, ask the LLM to fold them into that mood's profile. Returns a chat note or null. */
+const refining = new Set<string>();
 export async function maybeRefine(settings: Settings, mood: Mood): Promise<string | null> {
+  // Reactions come in quickly; without this, two of them could start two AI updates at once.
+  if (refining.has(mood.id)) return null;
+  refining.add(mood.id);
+  try {
+    return await refineNow(settings, mood);
+  } finally {
+    refining.delete(mood.id);
+  }
+}
+
+async function refineNow(settings: Settings, mood: Mood): Promise<string | null> {
   const since = await memory.eventsSinceRefine(mood.id);
   const stats = await memory.queryStats(mood.id);
   const current = await memory.profile(mood.id);

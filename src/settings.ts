@@ -1,6 +1,6 @@
 import { loadJSON, saveJSON } from './storage';
 
-export type ProviderId = 'gemini' | 'anthropic';
+export type ProviderId = 'gemini' | 'anthropic' | 'openai';
 
 export interface Settings {
   provider: ProviderId;
@@ -8,6 +8,8 @@ export interface Settings {
   geminiModel: string;
   anthropicKey: string;
   anthropicModel: string;
+  openaiKey: string;
+  openaiModel: string;
   youtubeKey: string;
   /** Videos up to this long (seconds) count as Shorts and play whole. Shorts can be up to 3 minutes. */
   maxSeconds: number;
@@ -26,6 +28,9 @@ export const DEFAULT_SETTINGS: Settings = {
   geminiModel: 'gemini-flash-latest',
   anthropicKey: '',
   anthropicModel: 'claude-haiku-5-5',
+  openaiKey: '',
+  // A small, cheap model is plenty for ranking and preference edits. Any chat model name works here.
+  openaiModel: 'gpt-5-mini',
   youtubeKey: '',
   maxSeconds: 180,
   clipSeconds: 60,
@@ -45,5 +50,5 @@ export async function saveSettings(s: Settings): Promise<void> {
 }
 
 export function activeLlmKey(s: Settings): string {
-  return s.provider === 'gemini' ? s.geminiKey : s.anthropicKey;
+  return s.provider === 'gemini' ? s.geminiKey : s.provider === 'openai' ? s.openaiKey : s.anthropicKey;
 }

@@ -3,7 +3,7 @@
 A personal YouTube Shorts app whose feed is picked by an AI agent. You tell the agent what you like in plain words, it turns that into YouTube searches, ranks what comes back, and learns from your likes, skips and watch time.
 
 - **No server.** The phone calls YouTube and the AI directly with your own keys.
-- **AI: Gemini (free) for now**, Claude later. The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
+- **AI: Gemini (free), Claude or OpenAI.** The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
 - **Playback uses YouTube's official IFrame player**, so videos play the way YouTube allows embeds to play.
 - Personal use only. Keys stay on your phone.
 
@@ -130,9 +130,12 @@ If the LLM is rate-limited or unavailable, ranking falls back to keyword matchin
 - **A mood can't drift into another topic.** Each mood remembers the description its searches were built from. If they don't match (an edit, or data from an older version), the mood is rebuilt from its description before the feed uses it. The searches from your description and your own chat messages are the mood's core: learning from reactions can add searches and channels you liked *in that mood*, but never removes the core, and never makes up more than half the rotation. Reactions are credited to the mood a video was picked for, even if you switch moods mid-video.
 - **Every AI call stays small**: ranking sends the mood's 1–3 sentence summary, the avoid-list, the names of up to 15 liked/disliked channels, and 30 short video entries. Its size doesn't grow with how much you've watched.
 
-## Switching to Claude later
+## Switching to Claude or OpenAI
 
-Settings → AI agent → **Claude**, paste an Anthropic key from [console.anthropic.com](https://console.anthropic.com/settings/keys). The model defaults to `claude-haiku-5-5`. Nothing else changes: both providers implement `src/llm/types.ts`.
+- **Claude:** Settings → AI agent → **Claude**, paste an Anthropic key from [console.anthropic.com](https://console.anthropic.com/settings/keys). The model defaults to `claude-haiku-5-5`.
+- **OpenAI:** Settings → AI agent → **OpenAI**, paste a key from [platform.openai.com/api-keys](https://platform.openai.com/api-keys) (the account needs API credit; a ChatGPT subscription doesn't include it). The model defaults to `gpt-5-mini`; any chat model name works.
+
+Tap **Test AI key**, then **Save**. Nothing else changes: every provider implements `src/llm/types.ts`.
 
 To add another provider, implement `LLMProvider.complete()` in `src/llm/` and add a case to `createProvider()` in `src/llm/index.ts`.
 
@@ -140,7 +143,7 @@ To add another provider, implement `LLMProvider.complete()` in `src/llm/` and ad
 
 | Path | What it does |
 |---|---|
-| `src/llm/` | `LLMProvider` interface, Gemini (REST) and Claude (Messages API over fetch) providers |
+| `src/llm/` | `LLMProvider` interface, Gemini (REST), Claude (Messages API) and OpenAI (Chat Completions) providers, all over fetch |
 | `src/youtube/` | Data API calls, 24h search cache, video detail cache, daily quota counter |
 | `src/agent/agent.ts` | The three prompts: chat → profile, batch ranking, refine-from-feedback |
 | `src/agent/feed.ts` | Refill pipeline (search → filter → rank → queue), mood setup |
