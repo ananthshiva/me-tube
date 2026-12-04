@@ -1,0 +1,78 @@
+name: Release APK
+
+# Builds the Android APK in Expo's cloud (EAS) and attaches it to a GitHub Release.
+# Runs when you push a version tag such as v1.0.0, or by hand from the Actions tab.
+#
+# One-time setup (see "Publishing a release" in the README):
+#   1. Run `npx eas-cli@latest init` locally and commit the projectId it adds to app.json.
+#   2. Run one interactive build (`npx eas-cli@latest build -p android --profile production`)
+#      so EAS creates and stores the Android signing keystore.
+#   3. Add an Expo access token as the repository secret EXPO_TOKEN.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create or update, e.g. v1.0.0'
+        required: true
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Build APK and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check setup
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add an Expo access token as the repository secret EXPO_TOKEN (expo.dev → Account settings → Access tokens)."
+            exit 1
+          fi
+          if ! node -e "process.exit(require('./app.json').expo?.extra?.eas?.projectId ? 0 : 1)"; then
+            echo "::error::app.json has no EAS projectId. Run 'npx eas-cli@latest init' locally and commit app.json."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build APK on EAS
+        run: |
+          eas build --platform android --profile production --non-interactive --wait --json > build.json
+          url=$(node -e "const b=require('./build.json'); console.log((Array.isArray(b)?b[0]:b).artifacts.buildUrl)")
+          echo "Downloading $url"
+          curl -sSfL "$url" -o "me-tube-${TAG}.apk"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "me-tube-${TAG}.apk" --clobber
+          else
+            gh release create "$TAG" "me-tube-${TAG}.apk" --title "me-tube $TAG" --generate-notes --target "$GITHUB_SHA"
+          fi
