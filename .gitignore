@@ -30,8 +30,17 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# local env files and secrets (never commit keys)
+.env
+.env.*
+!.env.example
+*.env
+credentials.json
+google-services.json
+GoogleService-Info.plist
+sentry.properties
+*.keystore
+service-account*.json
 
 # typescript
 *.tsbuildinfo
