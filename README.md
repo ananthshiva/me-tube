@@ -142,6 +142,30 @@ Tap **Test AI key**, then **Save**. Nothing else changes: every provider impleme
 
 To add another provider, implement `LLMProvider.complete()` in `src/llm/` and add a case to `createProvider()` in `src/llm/index.ts`.
 
+## Crash reporting (optional)
+
+Installed builds can send crash reports to [Sentry](https://sentry.io). It is off unless you give the build a Sentry DSN, and it never runs in Expo Go or the dev server.
+
+What is sent: the error, its stack trace, the phone model and OS version, and the app version. Before anything leaves the phone, API keys (the ones saved in Settings, plus anything shaped like a Google, Anthropic or OpenAI key), URL query strings, request bodies, console output and user identifiers such as IP address are removed. There are no screenshots, session replays or performance traces. The scrubbing lives in `src/telemetry/scrub.ts`.
+
+To turn it on:
+
+1. Create a free Sentry account and a **React Native** project. Copy its DSN from **Project settings → Client Keys (DSN)**.
+2. Add it to your EAS project, for both the `preview` and `production` environments:
+   ```bash
+   npx eas-cli@latest env:create --name EXPO_PUBLIC_SENTRY_DSN --value "<your DSN>" --environment preview --environment production --visibility plaintext
+   ```
+3. Optional, for readable stack traces: create an auth token in Sentry (**Settings → Auth Tokens**) and add it with your org and project slugs:
+   ```bash
+   npx eas-cli@latest env:create --name SENTRY_AUTH_TOKEN --value "<token>" --environment preview --environment production --visibility secret
+   npx eas-cli@latest env:create --name SENTRY_ORG --value "<org-slug>" --environment preview --environment production --visibility plaintext
+   npx eas-cli@latest env:create --name SENTRY_PROJECT --value "<project-slug>" --environment preview --environment production --visibility plaintext
+   ```
+   Without the token, builds still succeed; source maps just aren't uploaded.
+4. Build again (`npx eas-cli@latest build -p android --profile preview`) and install the new `.apk`.
+
+Nothing secret is committed: `app.config.js` reads these from the environment.
+
 ## Code map
 
 | Path | What it does |
@@ -154,9 +178,12 @@ To add another provider, implement `LLMProvider.complete()` in `src/llm/` and ad
 | `src/agent/scoring.ts` | Pure scoring helpers (skip detection, affinity, keyword fallback) |
 | `src/components/ShortPlayer.tsx` | YouTube IFrame player in a WebView |
 | `src/screens/` | Feed (vertical swipe), Search, Library, Agent (chat + profile), Settings (keys, quota) |
+| `src/telemetry/` | Optional Sentry crash reporting and the scrubber that strips keys and personal data |
 | `src/library.ts`, `src/player.tsx`, `src/components/PlayerModal.tsx` | Queue / watch later / liked / history, and the shared full player |
 
 ```bash
 npm test           # unit tests for the pure logic
 npm run typecheck  # TypeScript
 ```
+
+GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/ci.yml`).
