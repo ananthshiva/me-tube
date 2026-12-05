@@ -1,3 +1,4 @@
+import { request, YOUTUBE_TIMEOUT_MS } from '../net';
 import { loadJSON, pruneOlderThan, saveJSON } from '../storage';
 import { parseDuration } from './duration';
 import { CachedSearch, planSearch } from './plan';
@@ -12,18 +13,51 @@ export class QuotaExhaustedError extends Error {
   }
 }
 
-async function get(path: string, params: Record<string, string>, key: string) {
+/** YouTube answered with an error. `reason` is YouTube's own code, e.g. "keyInvalid". */
+export class YouTubeError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly reason?: string,
+    /** The key itself was refused: retrying with other parameters can't help. */
+    readonly keyProblem = false,
+  ) {
+    super(message);
+    this.name = 'YouTubeError';
+  }
+}
+
+/** Plain-language messages for the errors people hit while setting up their own key. */
+function explain(status: number, reason: string | undefined, message: string): string {
+  if (reason === 'keyInvalid' || /api key not valid/i.test(message)) return 'YouTube says this API key is not valid. Check it in Settings.';
+  if (reason === 'accessNotConfigured' || /has not been used|is disabled/i.test(message))
+    return 'YouTube Data API v3 is not turned on for this key. Enable it in Google Cloud Console, then try again.';
+  if (reason === 'forbidden' && /restrict|referer|android/i.test(message))
+    return "This API key's restrictions block the app. Remove the app restriction on the key in Google Cloud Console.";
+  if (reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded') return 'YouTube is limiting requests right now. Try again in a minute.';
+  return `YouTube ${status}: ${message}`;
+}
+
+/**
+ * One YouTube API call, costing `cost` quota units. Units are counted only once YouTube has
+ * answered: a request that never left the phone (offline, timed out) costs nothing, so retries
+ * without a connection can't use up the day's searches. Any answer, even an error, is counted,
+ * because YouTube charges for those too.
+ */
+async function get(path: string, params: Record<string, string>, key: string, cost: number) {
   const qs = new URLSearchParams({ ...params, key }).toString();
-  const res = await fetch(`${BASE}/${path}?${qs}`);
-  const data = await res.json().catch(() => ({}));
+  const { res, body: data } = await request(`${BASE}/${path}?${qs}`, {}, { timeoutMs: YOUTUBE_TIMEOUT_MS });
+  await addQuota(cost).catch(() => {});
   if (!res.ok) {
-    const reason = data?.error?.errors?.[0]?.reason;
-    if (reason === 'quotaExceeded') {
+    const reason: string | undefined = data?.error?.errors?.[0]?.reason;
+    if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
       // Our own counter can be behind (the same key used elsewhere); trust YouTube and stop searching.
       await markQuotaExhausted().catch(() => {});
       throw new QuotaExhaustedError();
     }
-    throw new Error(`YouTube ${res.status}: ${data?.error?.message ?? res.statusText}`);
+    const message: string = data?.error?.message ?? res.statusText;
+    const keyProblem = reason === 'keyInvalid' || /api key/i.test(message);
+    throw new YouTubeError(explain(res.status, reason, message), res.status, reason, keyProblem);
   }
   return data;
 }
@@ -83,17 +117,17 @@ export async function searchShorts(s: SearchQuery, key: string, seen: Set<string
   if (plan.kind === 'next') params.pageToken = plan.pageToken;
   if (plan.kind === 'fresh' && plan.publishedAfter) params.publishedAfter = plan.publishedAfter;
 
-  await addQuota(SEARCH_COST);
   let data: any;
   try {
-    data = await get('search', params, key);
+    data = await get('search', params, key, SEARCH_COST);
   } catch (e) {
-    // Old page tokens can expire; fall back to "anything new since last time".
-    if (plan.kind !== 'next' || e instanceof QuotaExhaustedError) throw e;
+    // Old page tokens can expire (YouTube answers 400); fall back to "anything new since last time".
+    // Any other failure (offline, bad key, quota) would fail again, so it isn't retried.
+    if (plan.kind !== 'next' || !(e instanceof YouTubeError) || e.status !== 400 || e.keyProblem) throw e;
+    if (!(await canSpend(SEARCH_COST))) throw new QuotaExhaustedError();
     delete params.pageToken;
     params.publishedAfter = new Date((cached?.fetchedAt ?? Date.now()) - 3600_000).toISOString();
-    await addQuota(SEARCH_COST);
-    data = await get('search', params, key);
+    data = await get('search', params, key, SEARCH_COST);
   }
   const ids: string[] = (data.items ?? []).map((it: any) => it.id?.videoId).filter(Boolean);
   // Keep only ids not yet seen so the cache stays small; remember where to continue.
@@ -104,9 +138,12 @@ export async function searchShorts(s: SearchQuery, key: string, seen: Set<string
 
 /** Latest uploads of a channel from its public RSS feed (about 15 videos). Costs no quota. */
 async function channelRss(channelId: string): Promise<string[]> {
-  const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`);
+  const { res, body: xml } = await request<string>(
+    `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`,
+    {},
+    { as: 'text', timeoutMs: YOUTUBE_TIMEOUT_MS },
+  );
   if (!res.ok) throw new Error(`RSS ${res.status}`);
-  const xml = await res.text();
   return Array.from(xml.matchAll(/<yt:videoId>([\w-]{11})<\/yt:videoId>/g), (m) => m[1]);
 }
 
@@ -128,11 +165,11 @@ export async function channelUploads(channelId: string, key: string, seen: Set<s
     // fall through to the API
   }
   if (!ids.length && channelId.startsWith('UC')) {
-    await addQuota(1);
     const data = await get(
       'playlistItems',
       { part: 'contentDetails', playlistId: `UU${channelId.slice(2)}`, maxResults: '50', fields: 'items/contentDetails/videoId' },
       key,
+      1,
     );
     ids = (data.items ?? []).map((it: any) => it.contentDetails?.videoId).filter(Boolean);
   }
@@ -151,8 +188,7 @@ export async function getVideos(ids: string[], key: string): Promise<Video[]> {
 
   for (let i = 0; i < missing.length; i += 50) {
     const batch = missing.slice(i, i + 50);
-    await addQuota(1);
-    const data = await get('videos', { part: 'snippet,contentDetails,statistics,status', id: batch.join(',') }, key);
+    const data = await get('videos', { part: 'snippet,contentDetails,statistics,status', id: batch.join(',') }, key, 1);
     for (const it of data.items ?? []) {
       if (it.status?.embeddable === false) continue;
       const v: Video = slimVideo({
@@ -190,8 +226,7 @@ export async function pruneCaches(): Promise<void> {
 
 /** Cheap call used by the Settings "Test" button (1 unit). */
 export async function testYoutubeKey(key: string): Promise<void> {
-  await get('videos', { part: 'id', id: 'dQw4w9WgXcQ' }, key);
-  await addQuota(1);
+  await get('videos', { part: 'id', id: 'dQw4w9WgXcQ' }, key, 1);
 }
 
 export type SearchFilter = 'any' | 'short' | 'medium' | 'long';
@@ -237,8 +272,7 @@ export async function searchManual(
     if (opts.pageToken) params.pageToken = opts.pageToken;
     if (opts.language) params.relevanceLanguage = opts.language;
     if (opts.region) params.regionCode = opts.region;
-    await addQuota(SEARCH_COST);
-    const data = await get('search', params, key);
+    const data = await get('search', params, key, SEARCH_COST);
     ids = (data.items ?? []).map((it: any) => it.id?.videoId).filter(Boolean);
     nextPageToken = data.nextPageToken;
     await saveJSON(ck, { ids, nextPageToken, fetchedAt: Date.now() });

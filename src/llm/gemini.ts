@@ -1,3 +1,4 @@
+import { LLM_TIMEOUT_MS, NetworkError, request } from '../net';
 import { LLMError, LLMProvider, LLMRequest } from './types';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -62,20 +63,26 @@ export class GeminiProvider implements LLMProvider {
     for (const model of order) {
       for (let attempt = 0; attempt < ATTEMPTS_PER_MODEL; attempt++) {
         let res: Response;
+        let data: any;
         try {
-          res = await fetch(`${BASE}/${encodeURIComponent(model)}:generateContent`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
-            body,
-          });
+          ({ res, body: data } = await request(
+            `${BASE}/${encodeURIComponent(model)}:generateContent`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey }, body },
+            { timeoutMs: LLM_TIMEOUT_MS },
+          ));
         } catch (e) {
-          lastError = new LLMError(`Network error: ${(e as Error).message}`, undefined, true);
+          // A timeout means the model is too slow right now: try the next one rather than waiting again.
+          if (e instanceof NetworkError && e.timedOut) {
+            lastError = new LLMError(`Gemini (${model}): ${e.message}`, undefined, true);
+            break;
+          }
+          // No connection: other models won't do better, and retrying for a minute only delays the fallback.
+          if (attempt === ATTEMPTS_PER_MODEL - 1 || !(e instanceof NetworkError)) throw new LLMError((e as Error).message, undefined, true);
           await this.sleep(backoff(attempt));
           continue;
         }
 
         if (res.ok) {
-          const data = await res.json();
           const parts: { text?: string; thought?: boolean }[] = data?.candidates?.[0]?.content?.parts ?? [];
           const text = parts
             .filter((p) => !p.thought)
@@ -87,7 +94,7 @@ export class GeminiProvider implements LLMProvider {
           return text;
         }
 
-        const err = (await res.json().catch(() => ({})))?.error;
+        const err = data?.error;
         lastError = new LLMError(`Gemini ${res.status} (${model}): ${err?.message ?? res.statusText}`, res.status, isRetryable(res.status));
 
         // Bad key or bad request: no other model will do better.

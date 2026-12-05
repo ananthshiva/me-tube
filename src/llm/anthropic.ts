@@ -1,3 +1,4 @@
+import { LLM_TIMEOUT_MS, request } from '../net';
 import { LLMError, LLMProvider, LLMRequest } from './types';
 
 const URL = 'https://api.anthropic.com/v1/messages';
@@ -27,17 +28,20 @@ export class AnthropicProvider implements LLMProvider {
     };
 
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(URL, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': this.apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true',
+      const { res, body: data } = await request(
+        URL,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': this.apiKey,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
+        { timeoutMs: LLM_TIMEOUT_MS },
+      );
       if (res.ok) {
         if (data?.stop_reason === 'refusal') throw new LLMError('Claude declined this request');
         return (data?.content ?? [])

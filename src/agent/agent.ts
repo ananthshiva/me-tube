@@ -1,4 +1,4 @@
-import { extractJson, LLMProvider } from '../llm';
+import { extractJson, LLMProvider, LLMRequest } from '../llm';
 import { Video } from '../youtube/types';
 import type { Mood } from './moods';
 import { ChannelAffinity, ChatMessage, FeedbackEvent, Profile } from './types';
@@ -11,6 +11,43 @@ const PROFILE_RULES = `The profile JSON has:
 - "queries": 4-12 YouTube search queries that would surface videos they'd like. Each search is expensive, so make every query specific enough that most results fit: concrete topics, formats or creators (e.g. "one pan pasta recipe", not "food"). Append exclusions with a leading minus for things that commonly pollute that search, e.g. "street food india -mukbang -reaction". Use quotes for exact phrases when helpful. Vary them; don't add the word "shorts".
 - "favoriteChannels": channel names the user explicitly mentioned liking.
 - "avoid": lowercase words or short phrases for topics they don't want to see.`;
+
+/**
+ * The AI answered, but not with usable JSON (cut off, or chatter instead of JSON). That's a
+ * one-off, not an outage, so the feed doesn't pause the AI for it.
+ */
+export class BadReplyError extends Error {
+  constructor(readonly reply: string) {
+    super('The AI sent back a reply the app could not read');
+    this.name = 'BadReplyError';
+  }
+}
+
+/**
+ * Asks for JSON and parses it. A reply that can't be parsed is asked for once more; if that
+ * one fails too, `salvage` (when given) gets a chance to pull what it can out of the raw text.
+ */
+export async function completeJson<T>(llm: LLMProvider, req: LLMRequest, salvage?: (text: string) => T | null): Promise<T> {
+  let text = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    text = await llm.complete(req);
+    try {
+      return extractJson<T>(text);
+    } catch {
+      // ask again
+    }
+  }
+  const rescued = salvage?.(text);
+  if (rescued) return rescued;
+  throw new BadReplyError(text);
+}
+
+/** Pulls {"id": "...", "s": 7} pairs out of a ranking reply that was cut off mid-way. */
+export function salvageScores(text: string): { scores: { id: string; s: number }[] } | null {
+  const pairs = text.matchAll(/"id"\s*:\s*"([\w-]{11})"\s*,\s*"s"\s*:\s*(\d+(?:\.\d+)?)/g);
+  const scores = Array.from(pairs, (m) => ({ id: m[1], s: Number(m[2]) }));
+  return scores.length ? { scores } : null;
+}
 
 function cleanProfile(raw: any, prev: Profile): Profile {
   const strs = (x: unknown, max: number) =>
@@ -44,7 +81,7 @@ Return JSON: {"reply": string, "profile": {summary, queries, favoriteChannels, a
     .join('\n');
   const prompt = `Current profile:\n${JSON.stringify({ ...profile, updatedAt: undefined })}\n\nRecent conversation:\n${recent || '(none)'}\n\nUser: ${userText}`;
 
-  const out = extractJson<any>(await llm.complete({ system, prompt, json: true }));
+  const out = await completeJson<any>(llm, { system, prompt, json: true });
   const next = cleanProfile(out?.profile, profile);
   // What the user says in chat is part of the mood's core: refining from reactions won't drop it.
   return { reply: String(out?.reply ?? 'Updated your preferences.'), profile: { ...next, core: next.queries, builtFor: profile.builtFor } };
@@ -87,11 +124,18 @@ Channels they skip/dislike: ${disliked.join(', ') || '(none yet)'}
 Candidates:
 ${JSON.stringify(candidates)}`;
 
-  const out = extractJson<{ scores?: { id: string; s: number }[] }>(
-    await llm.complete({ system, prompt, json: true, maxTokens: 4096 }),
+  const out = await completeJson<{ scores?: { id: string; s: unknown }[] }>(
+    llm,
+    { system, prompt, json: true, maxTokens: 4096 },
+    salvageScores,
   );
+  const ids = new Set(videos.map((v) => v.id));
   const scores: Record<string, number> = {};
-  for (const r of out.scores ?? []) if (typeof r?.s === 'number') scores[r.id] = Math.max(0, Math.min(10, r.s));
+  for (const r of Array.isArray(out?.scores) ? out.scores : []) {
+    // Models sometimes send "7" instead of 7; ids it made up are ignored.
+    const s = typeof r?.s === 'number' ? r.s : typeof r?.s === 'string' ? Number(r.s) : NaN;
+    if (Number.isFinite(s) && ids.has(r?.id)) scores[r.id] = Math.max(0, Math.min(10, s));
+  }
   return scores;
 }
 
@@ -119,6 +163,6 @@ Return JSON: {"note": string (one sentence telling the viewer what you adjusted)
   });
   const prompt = `Current profile:\n${JSON.stringify({ ...profile, updatedAt: undefined })}\n\nQuery performance:\n${yieldLines.join('\n') || '(no data yet)'}\n\nReactions since your last update (oldest first):\n${lines.join('\n')}`;
 
-  const out = extractJson<any>(await llm.complete({ system, prompt, json: true }));
+  const out = await completeJson<any>(llm, { system, prompt, json: true });
   return { note: String(out?.note ?? 'Tuned your feed from recent likes and skips.'), profile: cleanProfile(out?.profile, profile) };
 }

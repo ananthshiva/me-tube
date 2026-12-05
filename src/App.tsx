@@ -16,7 +16,8 @@ import { AgentScreen } from './screens/AgentScreen';
 import { FeedScreen } from './screens/FeedScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { activeLlmKey, loadSettings, saveSettings, Settings } from './settings';
-import { updateSecretsForScrubbing } from './telemetry';
+import { MIGRATIONS, runMigrations } from './migrations';
+import { reportError, updateSecretsForScrubbing } from './telemetry';
 import { colors } from './theme';
 import { pruneCaches } from './youtube/api';
 
@@ -55,19 +56,30 @@ function Shell() {
     [],
   );
 
+  const [bootError, setBootError] = useState<string | null>(null);
+  const boot = useCallback(() => {
+    setBootError(null);
+    // Upgrade data saved by older versions first. A failed step is retried next launch;
+    // the app still works with the old format meanwhile.
+    runMigrations(MIGRATIONS, reportError)
+      .catch(reportError)
+      .then(() => Promise.all([loadMoods(), loadActiveMoodId(), loadSettings()]))
+      .then(([list, id, s]) => {
+        updateSecretsForScrubbing(secretsOf(s));
+        setMoods(list);
+        setActiveId(list.some((m) => m.id === id) ? id : list[0].id);
+        setSettings(s);
+        // First run: send people to settings, then to the agent.
+        if (!s.youtubeKey || !activeLlmKey(s)) setTab('settings');
+      })
+      // Without this, a failed load left the spinner up forever.
+      .catch((e) => setBootError((e as Error)?.message ?? 'unknown error'));
+  }, []);
+
   useEffect(() => {
     pruneCaches().catch(() => {});
-    Promise.all([loadMoods(), loadActiveMoodId()]).then(([list, id]) => {
-      setMoods(list);
-      setActiveId(list.some((m) => m.id === id) ? id : list[0].id);
-    });
-    loadSettings().then((s) => {
-      updateSecretsForScrubbing(secretsOf(s));
-      setSettings(s);
-      // First run: send people to settings, then to the agent.
-      if (!s.youtubeKey || !activeLlmKey(s)) setTab('settings');
-    });
-  }, []);
+    boot();
+  }, [boot]);
 
   // Hide the tab bar while typing so the keyboard sits right under the text field.
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -84,6 +96,18 @@ function Shell() {
 
   const mood = moods.find((m) => m.id === activeId);
 
+  if (bootError) {
+    return (
+      <View style={[styles.root, { justifyContent: 'center', alignItems: 'center', padding: 24, gap: 12 }]}>
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Couldn't load your saved data</Text>
+        <Text style={{ color: colors.muted, textAlign: 'center' }}>{bootError}</Text>
+        <Pressable onPress={boot} style={{ backgroundColor: colors.accent, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 10 }}>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>Try again</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   if (!settings || !mood) {
     return (
       <View style={[styles.root, { justifyContent: 'center' }]}>
@@ -93,7 +117,12 @@ function Shell() {
   }
 
   const save = async (s: Settings) => {
-    await saveSettings(s);
+    try {
+      await saveSettings(s);
+    } catch (e) {
+      Alert.alert("Couldn't save settings", (e as Error).message);
+      return;
+    }
     updateSecretsForScrubbing(secretsOf(s));
     setSettings(s);
   };

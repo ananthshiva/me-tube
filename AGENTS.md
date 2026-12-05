@@ -30,6 +30,8 @@ Run lint and typecheck before declaring any task done.
 - `src/youtube/` YouTube Data API v3 calls, on-phone search cache, daily quota tracking.
 - `src/agent/` profile, feedback memory, scoring, LLM prompts, and the feed refill pipeline.
 - Pure logic tests: `npm test` (node test runner via tsx). Type check: `npm run typecheck`.
+- Saved data: `src/storage.ts` (AsyncStorage JSON), API keys in `src/secrets.ts` (expo-secure-store). To change how saved data is shaped, add a numbered step to `src/migrations.ts`; never edit a step that has shipped.
+- Network calls go through `request()` in `src/net.ts` (timeouts, `NetworkError`). YouTube quota is counted in `get()` only after YouTube answers.
 
 ## Building with EAS
 

@@ -20,11 +20,18 @@ const LIST = 'moods:list';
 const ACTIVE = 'moods:active';
 
 export async function loadMoods(): Promise<Mood[]> {
-  const moods = await loadJSON<Mood[]>(LIST, []);
+  const saved = await loadJSON<unknown>(LIST, []);
+  // Drop anything that isn't a usable mood, so one bad entry can't stop the app from starting.
+  const moods = Array.isArray(saved)
+    ? saved
+        .filter((m): m is Mood => !!m && typeof m === 'object' && typeof m.id === 'string' && typeof m.name === 'string')
+        .map((m) => ({ ...m, emoji: m.emoji ?? '✨', description: m.description ?? '', length: m.length ?? 'shorts' }))
+    : [];
   if (moods.length) return moods;
   // First run (or upgrade from before moods): one mood that keeps the existing preferences.
   const first: Mood = { id: DEFAULT_MOOD_ID, name: 'For you', emoji: '✨', description: '', length: 'shorts', createdAt: Date.now() };
-  await saveJSON(LIST, [first]);
+  // If saving fails the mood still works for this session; it's saved with the next change.
+  await saveJSON(LIST, [first]).catch(() => {});
   return [first];
 }
 

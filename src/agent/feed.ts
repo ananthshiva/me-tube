@@ -2,7 +2,7 @@ import { createProvider } from '../llm';
 import { activeLlmKey, Settings } from '../settings';
 import { channelUploads, getVideos, QuotaExhaustedError, searchShorts } from '../youtube/api';
 import { Video } from '../youtube/types';
-import { chatWithAgent, rankBatch, refineFromFeedback } from './agent';
+import { BadReplyError, chatWithAgent, rankBatch, refineFromFeedback } from './agent';
 import { anchorRefined, needsRebuild } from './anchor';
 import { memory } from './memory';
 import { Mood } from './moods';
@@ -23,6 +23,8 @@ let aiPauseReason = '';
 let aiPausedFor = '';
 let aiCurrent = '';
 function pauseAi(e: unknown) {
+  // An unreadable reply (already asked twice) is a one-off: the AI is up, so keep using it.
+  if (e instanceof BadReplyError) return;
   aiPausedUntil = Date.now() + AI_PAUSE_MS;
   aiPausedFor = aiCurrent;
   aiPauseReason = (e as Error)?.message ?? 'unavailable';
@@ -128,7 +130,10 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
       llmScores = await rankBatch(llm, profile, affinity, candidates, mood);
     } catch (e) {
       pauseAi(e);
-      notice = `AI unavailable (${(e as Error).message}). Using keyword ranking for a few minutes.`;
+      notice =
+        e instanceof BadReplyError
+          ? 'The AI sent back something unreadable, so this batch used keyword ranking.'
+          : `AI unavailable (${(e as Error).message}). Using keyword ranking for a few minutes.`;
     }
   } else if (!llm && createProvider(settings) && candidates.length) {
     notice = `Using keyword ranking while the AI is unavailable (${aiPauseReason}).`;
