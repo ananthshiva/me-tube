@@ -12,6 +12,7 @@ import { MoodBar } from '../components/MoodBar';
 import { PlayerHandle, ShortPlayer } from '../components/ShortPlayer';
 import { Settings } from '../settings';
 import { colors } from '../theme';
+import { embedErrorMessage } from '../youtube/embed';
 import { Video } from '../youtube/types';
 
 interface Props {
@@ -328,7 +329,7 @@ const FeedItem = memo(function FeedItem({ video: item, height, active, playing, 
 
       {err ? (
         <View style={styles.center} pointerEvents="box-none">
-          <Text style={styles.errText}>This one can't play inside the app (error {err}).</Text>
+          <Text style={styles.errText}>{embedErrorMessage(err)}</Text>
           <Pressable style={styles.pill} onPress={() => Linking.openURL(`https://www.youtube.com/watch?v=${item.id}`)}>
             <Text style={styles.pillText}>Open in YouTube</Text>
           </Pressable>

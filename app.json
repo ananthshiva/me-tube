@@ -24,6 +24,7 @@
       "favicon": "./assets/favicon.png"
     },
     "backgroundColor": "#0b0b0f",
+    "plugins": ["expo-secure-store"],
     "extra": {
       "eas": {
         "projectId": "294913dd-4a35-440d-a513-701605827ec1"

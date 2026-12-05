@@ -31,3 +31,8 @@ export function updateSecretsForScrubbing(values: Array<string | undefined | nul
 export function withCrashReporting<P extends Record<string, unknown>>(Root: React.ComponentType<P>): React.ComponentType<P> {
   return crashReportingEnabled ? Sentry.wrap(Root) : Root;
 }
+
+/** Sends an error the app caught itself (e.g. in the error boundary). Does nothing when reporting is off. */
+export function reportError(error: unknown) {
+  if (crashReportingEnabled) Sentry.captureException(error);
+}

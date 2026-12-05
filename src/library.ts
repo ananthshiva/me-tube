@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadJSON, saveJSON } from './storage';
+import { loadJSONForUpdate, saveJSON } from './storage';
 import { slimVideo, Video } from './youtube/types';
 
 /**
@@ -23,17 +23,50 @@ let state: Library = { queue: [], later: [], liked: [], history: [] };
 let loaded = false;
 const listeners = new Set<(l: Library) => void>();
 
-async function ensureLoaded() {
-  if (loaded) return;
-  const saved = await loadJSON<Partial<Library>>(KEY, {});
-  // Merge rather than replace: anything added before loading finished is kept.
-  const merged = { ...state };
-  for (const k of Object.keys(CAPS) as (keyof Library)[]) {
-    const extra = state[k].filter((v) => !(saved[k] ?? []).some((x) => x.id === v.id));
-    merged[k] = [...extra, ...(saved[k] ?? [])].map(slimVideo);
-  }
-  state = merged;
-  loaded = true;
+/** Keeps only entries that look like videos, so one bad entry can't break the whole list. */
+export function validList(x: unknown): Video[] {
+  return Array.isArray(x) ? x.filter((v): v is Video => !!v && typeof v === 'object' && typeof (v as Video).id === 'string') : [];
+}
+
+let loading: Promise<void> | null = null;
+
+/**
+ * Loads the saved library once. If reading storage fails, it throws and stays unloaded (the
+ * next action tries again) instead of carrying on with empty lists: the next save would
+ * otherwise replace the saved Library with nothing.
+ */
+function ensureLoaded(): Promise<void> {
+  if (loaded) return Promise.resolve();
+  loading ??= (async () => {
+    let saved: Partial<Record<keyof Library, unknown>>;
+    try {
+      saved = await loadJSONForUpdate<Partial<Record<keyof Library, unknown>>>(KEY, {});
+    } catch {
+      // Storage can be briefly busy right after launch: one quick retry.
+      await new Promise((r) => setTimeout(r, 300));
+      saved = await loadJSONForUpdate<Partial<Record<keyof Library, unknown>>>(KEY, {});
+    }
+    if (!saved || typeof saved !== 'object') saved = {};
+    // Merge rather than replace: anything added before loading finished is kept.
+    const merged = { ...state };
+    for (const k of Object.keys(CAPS) as (keyof Library)[]) {
+      const stored = validList(saved[k]);
+      const extra = state[k].filter((v) => !stored.some((x) => x.id === v.id));
+      merged[k] = [...extra, ...stored].map(slimVideo);
+    }
+    state = merged;
+    loaded = true;
+  })().finally(() => {
+    loading = null;
+  });
+  return loading;
+}
+
+/** For tests: forget the loaded state so the next call reads storage again. */
+export function resetLibraryForTests() {
+  state = { queue: [], later: [], liked: [], history: [] };
+  loaded = false;
+  loading = null;
 }
 
 function commit(next: Library) {
@@ -110,7 +143,9 @@ export function useLibrary(): Library {
   const [lib, setLib] = useState(state);
   useEffect(() => {
     listeners.add(setLib);
-    ensureLoaded().then(() => setLib(state));
+    ensureLoaded()
+      .then(() => setLib(state))
+      .catch(() => {}); // tried again on the next library action
     return () => {
       listeners.delete(setLib);
     };

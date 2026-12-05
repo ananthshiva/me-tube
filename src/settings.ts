@@ -1,4 +1,5 @@
-import { loadJSON, saveJSON } from './storage';
+import { secrets } from './secrets';
+import { loadJSON, loadJSONForUpdate, saveJSON } from './storage';
 
 export type ProviderId = 'gemini' | 'anthropic' | 'openai';
 
@@ -40,13 +41,64 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const KEY = 'settings:v1';
 
+/** The API keys. These go to secure storage; everything else stays in plain app storage. */
+export const SECRET_FIELDS = ['geminiKey', 'anthropicKey', 'openaiKey', 'youtubeKey'] as const;
+type SecretField = (typeof SECRET_FIELDS)[number];
+
 export async function loadSettings(): Promise<Settings> {
   const saved = await loadJSON<Partial<Settings>>(KEY, {});
-  return { ...DEFAULT_SETTINGS, ...saved };
+  const s: Settings = { ...DEFAULT_SETTINGS, ...(saved && typeof saved === 'object' ? saved : {}) };
+  for (const f of SECRET_FIELDS) {
+    try {
+      const v = await secrets.get(f);
+      // A key in secure storage wins. Without one, a key still in plain storage (from before the
+      // upgrade, or saved while secure storage failed) keeps the app working.
+      if (v !== null) s[f] = v;
+    } catch {
+      // secure storage unavailable: use whatever plain storage has
+    }
+  }
+  return s;
 }
 
 export async function saveSettings(s: Settings): Promise<void> {
-  await saveJSON(KEY, s);
+  const plain: Settings = { ...s };
+  for (const f of SECRET_FIELDS) {
+    try {
+      if (s[f]) await secrets.set(f, s[f]);
+      else await secrets.remove(f);
+      plain[f] = '';
+    } catch {
+      // Secure storage failed: keep the key in plain storage rather than lose it.
+      await secrets.remove(f).catch(() => {});
+    }
+  }
+  await saveJSON(KEY, plain);
+}
+
+/**
+ * Upgrade step: moves keys saved by versions before secure storage out of plain storage.
+ * Each key is copied and read back before the plain copy is cleared, so a failure part-way
+ * loses nothing; the step just runs again on the next launch.
+ */
+export async function moveKeysToSecureStore(): Promise<void> {
+  const saved = await loadJSONForUpdate<Partial<Settings> | null>(KEY, null);
+  if (!saved || typeof saved !== 'object') return;
+  const moved: SecretField[] = [];
+  for (const f of SECRET_FIELDS) {
+    const v = saved[f];
+    if (typeof v !== 'string' || !v) continue;
+    // A newer key already in secure storage wins; the old plain copy is just dropped.
+    if ((await secrets.get(f)) === null) {
+      await secrets.set(f, v);
+      if ((await secrets.get(f)) !== v) throw new Error(`Secure storage did not keep ${f}`);
+    }
+    moved.push(f);
+  }
+  if (!moved.length) return;
+  const cleared = { ...saved };
+  for (const f of moved) cleared[f] = '';
+  await saveJSON(KEY, cleared);
 }
 
 export function activeLlmKey(s: Settings): string {

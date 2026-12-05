@@ -1,3 +1,4 @@
+import { LLM_TIMEOUT_MS, request } from '../net';
 import { LLMError, LLMProvider, LLMRequest } from './types';
 
 const URL = 'https://api.openai.com/v1/chat/completions';
@@ -33,12 +34,15 @@ export class OpenAIProvider implements LLMProvider {
     };
 
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(URL, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
+      const { res, body: data } = await request(
+        URL,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
+          body: JSON.stringify(body),
+        },
+        { timeoutMs: LLM_TIMEOUT_MS },
+      );
       if (res.ok) {
         const choice = data?.choices?.[0];
         const text: string = choice?.message?.content ?? '';

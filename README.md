@@ -7,7 +7,7 @@ A personal YouTube Shorts app whose feed is picked by an AI agent. You tell the 
 - **No server.** The phone calls YouTube and the AI directly with your own keys.
 - **AI: Gemini (free tier), Claude or OpenAI.** The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
 - **Playback uses YouTube's official IFrame player**, so videos play the way YouTube allows embeds to play.
-- **Your keys stay on your phone.** They are only sent to YouTube and to the AI provider you pick.
+- **Your keys stay on your phone,** in its secure storage (Android Keystore), and are left out of cloud backups. They are only sent to YouTube and to the AI provider you pick.
 - **Open source** under the [GNU AGPL v3](LICENSE).
 
 ## Screenshots
