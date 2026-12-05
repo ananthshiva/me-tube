@@ -2,7 +2,31 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-A personal YouTube Shorts app whose feed is picked by an AI agent. You tell the agent what you like in plain words, it turns that into YouTube searches, ranks what comes back, and learns from your likes, skips and watch time.
+## Your feed. Your rules.
+
+YouTube's feed is built to keep you watching. **me-tube is built to show you what you asked for.**
+
+Tell it in plain words what you're in the mood for, like *"street food, football skills, calm travel vlogs, no pranks"*. An AI agent turns that into a feed made just for you. No mystery algorithm and no endless rabbit holes. Just the videos you came for.
+
+**A feed for every mood.** Make as many moods as you want, each with its own name and description: *Gym*, *Chill*, *Learn something*. Each one has its own taste and learns on its own, so a late-night *Chill* session never leaks into your *Gym* feed. Switch moods with one tap, and the feed you left is right where you left it.
+
+**You're in control, and you can see it.** The Agent tab shows exactly what your feed is built from: the searches, the favourite channels and the things it avoids. Don't like something? Just say *"more cooking, fewer reaction videos"* and it retunes. You can edit or delete a mood any time.
+
+**It learns, quietly.** Likes, skips, and how long you actually watch all shape what comes next. Everything you've already seen stays out of your feed, so videos don't repeat.
+
+**No comments, on purpose.** me-tube leaves out comment sections completely. No pile-ons, no hot takes, no doom-scrolling through replies. Just the video.
+
+**Shorts, full videos, or both.** Choose a length for each mood: only Shorts, a mix, or full-length videos. Longer videos open as a quick preview, and one tap watches the whole thing.
+
+**Queue it up.** Search any video, then add it to your queue, play it next or save it for later. Reorder or trim *Up next*, and the next video starts on its own. Liked videos, Watch later and History are all in your Library.
+
+**Private by design.** No account and no server. Your keys, history and preferences stay on your phone. It only talks to YouTube and the AI you pick.
+
+**Free to run.** Bring your own free YouTube key and a free Gemini key, or use Claude or OpenAI if you prefer.
+
+*Watch with intent. me-tube.*
+
+## At a glance
 
 - **No server.** The phone calls YouTube and the AI directly with your own keys.
 - **AI: Gemini (free tier), Claude or OpenAI.** The agent talks to a small `LLMProvider` interface, so switching is a toggle in Settings.
