@@ -302,3 +302,46 @@ test('when secure storage is broken, keys stay in plain storage and nothing is l
   await saveSettings({ ...DEFAULT_SETTINGS, youtubeKey: 'yt-new' });
   assert.equal((await loadSettings()).youtubeKey, 'yt-new');
 });
+
+// Offline feed refresh (found on a phone in airplane mode).
+
+test('refreshing the feed offline says so, spends no quota, and leaves the AI on for when you reconnect', async () => {
+  const { refillFeed, OFFLINE_NOTICE } = await import('../src/agent/feed');
+  const mood = { id: 'm1', name: 'Cats', emoji: '🐱', description: '', length: 'shorts' as const, createdAt: 0 };
+  store.data.set('mood:m1:profile', JSON.stringify({ ...EMPTY_PROFILE, summary: 'cat videos', queries: ['funny cats'] }));
+  const saveBatch = (ids: string[]) => {
+    store.data.set('yt:search:|funny cats|en||short', JSON.stringify({ ids, fetchedAt: Date.now() }));
+    store.data.set('yt:videos', JSON.stringify(Object.fromEntries(ids.map((id) => [id, { ...video(id), title: `funny cats ${id}` }]))));
+  };
+  const batch = (from: number) => Array.from({ length: 10 }, (_, i) => `catvideo${String(from + i).padStart(3, '0')}`);
+  const settings = { ...DEFAULT_SETTINGS, provider: 'openai' as const, openaiKey: 'sk-test', youtubeKey: 'yt' };
+
+  saveBatch(batch(0));
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    urls.push(url);
+    throw new TypeError('Network request failed');
+  }) as typeof fetch;
+  const offline = await refillFeed(settings, mood, new Set());
+  assert.equal(offline.notice, OFFLINE_NOTICE);
+  assert.ok(offline.videos.length > 0, 'videos already saved on the phone still play');
+  assert.ok(
+    urls.some((u) => u.includes('openai.com')),
+    'the AI was tried',
+  );
+  assert.equal(await quotaUsed(), 0);
+
+  // Back online: the AI ranks the next batch straight away instead of being paused for minutes.
+  const more = batch(10);
+  saveBatch(more);
+  let aiCalls = 0;
+  globalThis.fetch = (async (url: string) => {
+    aiCalls++;
+    assert.match(url, /openai\.com/);
+    return json(200, { choices: [{ message: { content: JSON.stringify({ scores: more.map((id) => ({ id, s: 9 })) }) } }] });
+  }) as typeof fetch;
+  const online = await refillFeed(settings, mood, new Set());
+  assert.equal(aiCalls, 1);
+  assert.equal(online.notice, undefined);
+  assert.equal(online.videos.length, 10);
+});

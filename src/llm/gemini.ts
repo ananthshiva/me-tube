@@ -77,7 +77,7 @@ export class GeminiProvider implements LLMProvider {
             break;
           }
           // No connection: other models won't do better, and retrying for a minute only delays the fallback.
-          if (attempt === ATTEMPTS_PER_MODEL - 1 || !(e instanceof NetworkError)) throw new LLMError((e as Error).message, undefined, true);
+          if (attempt === ATTEMPTS_PER_MODEL - 1 || !(e instanceof NetworkError)) throw e;
           await this.sleep(backoff(attempt));
           continue;
         }

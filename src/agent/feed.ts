@@ -1,4 +1,5 @@
 import { createProvider } from '../llm';
+import { NetworkError } from '../net';
 import { activeLlmKey, Settings } from '../settings';
 import { channelUploads, getVideos, QuotaExhaustedError, searchShorts } from '../youtube/api';
 import { Video } from '../youtube/types';
@@ -22,9 +23,23 @@ let aiPauseReason = '';
 /** Which provider + key the pause is for: switching provider or pasting a new key lifts it at once. */
 let aiPausedFor = '';
 let aiCurrent = '';
+/** When a request last failed for lack of a connection. Offline is not the AI's fault. */
+let lastOffline = 0;
+const OFFLINE_MEMORY_MS = 30_000;
+const recentlyOffline = () => Date.now() - lastOffline < OFFLINE_MEMORY_MS;
+/** No connection at all, as opposed to a slow or failing server. */
+const isOffline = (e: unknown) => e instanceof NetworkError && !e.timedOut;
+export const OFFLINE_NOTICE = "You're offline. Showing videos already saved on the phone; pull down to refresh once you're back online.";
+const OFFLINE_EMPTY = "You're offline. Pull down to try again once you're back online.";
+
 function pauseAi(e: unknown) {
   // An unreadable reply (already asked twice) is a one-off: the AI is up, so keep using it.
   if (e instanceof BadReplyError) return;
+  // Offline: the AI is fine, so don't keep it off for minutes after the connection comes back.
+  if (isOffline(e)) {
+    lastOffline = Date.now();
+    return;
+  }
   aiPausedUntil = Date.now() + AI_PAUSE_MS;
   aiPausedFor = aiCurrent;
   aiPauseReason = (e as Error)?.message ?? 'unavailable';
@@ -66,7 +81,8 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
   // older version, or an edit that never got applied) is rebuilt before it can pick videos.
   const stored = await memory.profile(mood.id);
   // A mood set up while the AI was down got simple searches; upgrade it once the AI is back.
-  const rebuilt = needsRebuild(stored, mood.description) || (!!stored.basic && !!aiFor(settings));
+  // Not while offline: the AI can't be reached, and setup would start the mood over for nothing.
+  const rebuilt = needsRebuild(stored, mood.description) || (!!stored.basic && !!aiFor(settings) && !recentlyOffline());
   if (rebuilt) await setupMood(settings, mood);
   const [profile, seen, events, stats, cursor] = await Promise.all([
     memory.profile(mood.id),
@@ -110,14 +126,29 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
       if (res.searched) searched.add(q);
       add(res.ids, q);
     } catch (e) {
+      if (isOffline(e)) {
+        lastOffline = Date.now();
+        notice = OFFLINE_NOTICE;
+        break; // the next search would fail the same way
+      }
       notice = e instanceof QuotaExhaustedError ? e.message : `Search failed: ${(e as Error).message}`;
       if (e instanceof QuotaExhaustedError) break;
     }
   }
-  if (!source.size) return { videos: [], notice: notice ?? 'No new videos found for these searches. Pull down to try others.' };
+  if (!source.size) {
+    if (notice === OFFLINE_NOTICE) return { videos: [], notice: OFFLINE_EMPTY };
+    return { videos: [], notice: notice ?? 'No new videos found for these searches. Pull down to try others.' };
+  }
 
   // 3. Details (1 unit per 50), cheap filters, then the AI on the best 30 only.
-  const details = await getVideos(Array.from(source.keys()), key);
+  let details: Awaited<ReturnType<typeof getVideos>>;
+  try {
+    details = await getVideos(Array.from(source.keys()), key);
+  } catch (e) {
+    if (!isOffline(e)) throw e;
+    lastOffline = Date.now();
+    return { videos: [], notice: OFFLINE_EMPTY };
+  }
   const fitting = details.filter((v) => fitsLength(v.durationSec, mood.length, settings.maxSeconds));
   const candidates = prefilter(fitting, profile, affinity).slice(0, RANK_BATCH);
   // Wrong-length and filtered-out videos are marked seen too, so they're never fetched again.
@@ -130,8 +161,9 @@ export async function refillFeed(settings: Settings, mood: Mood, exclude: Set<st
       llmScores = await rankBatch(llm, profile, affinity, candidates, mood);
     } catch (e) {
       pauseAi(e);
-      notice =
-        e instanceof BadReplyError
+      notice = isOffline(e)
+        ? OFFLINE_NOTICE
+        : e instanceof BadReplyError
           ? 'The AI sent back something unreadable, so this batch used keyword ranking.'
           : `AI unavailable (${(e as Error).message}). Using keyword ranking for a few minutes.`;
     }
@@ -252,7 +284,9 @@ async function doSetupMood(settings: Settings, mood: Mood): Promise<string> {
     } catch (e) {
       pauseAi(e);
       profile = fallbackProfile(mood);
-      reply = `I couldn't reach the AI (${(e as Error).message}), so I made simple searches from your description.`;
+      reply = isOffline(e)
+        ? "You're offline, so I made simple searches from your description. I'll redo them properly once you're back online."
+        : `I couldn't reach the AI (${(e as Error).message}), so I made simple searches from your description.`;
     }
   } else {
     profile = fallbackProfile(mood);
