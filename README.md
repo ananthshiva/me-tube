@@ -22,7 +22,7 @@ Tell it in plain words what you're in the mood for, like *"street food, football
 
 **Private by design.** No account and no server. Your keys, history and preferences stay on your phone. It only talks to YouTube and the AI you pick.
 
-**Free to run.** Bring your own free YouTube key and a free Gemini key, or use Claude or OpenAI if you prefer.
+**Free to run.** BYOK- Bring your own free YouTube key and a free Gemini key, or use Claude or OpenAI if you prefer.
 
 *Watch with intent. me-tube.*
 
