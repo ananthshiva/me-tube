@@ -277,3 +277,50 @@ test('only reactions in a mood shape that mood: nothing crosses over', async () 
   assert.deepEqual(moodChannels(history), ['c']);
   assert.equal(moodAffinity(tech).b.score, -3); // a dislike counts in the mood it was given in
 });
+
+test('a slow Gemini model hands over to the next one, within one overall time limit', async () => {
+  const { GeminiProvider, resetGeminiCooldowns } = await import('../src/llm/gemini');
+  resetGeminiCooldowns();
+  const seen: string[] = [];
+  const bodies: any[] = [];
+  // The main model never answers; the lite one answers at once.
+  globalThis.fetch = ((url: string, init: RequestInit) => {
+    const model = String(url).match(/models\/([^:]+):/)![1];
+    seen.push(model);
+    bodies.push(JSON.parse(String(init.body)));
+    if (model === 'gemini-flash-latest') {
+      return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }), { status: 200 }));
+  }) as typeof fetch;
+  const p = new GeminiProvider('K', 'gemini-flash-latest', noSleep, { perModelMs: 50, totalMs: 5000 });
+  assert.equal(await p.complete({ system: 's', prompt: 'p' }), 'ok');
+  assert.deepEqual(seen, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
+  assert.deepEqual(bodies[0].generationConfig.thinkingConfig, { thinkingLevel: 'low' }, 'Flash is asked to think less');
+  assert.equal(bodies[1].generationConfig.thinkingConfig, undefined, 'Flash-Lite keeps its own (minimal) default');
+
+  // Every model slow: one clear error, no "check your internet", and never past the overall limit.
+  resetGeminiCooldowns();
+  globalThis.fetch = ((_url: string, init: RequestInit) =>
+    new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))))) as typeof fetch;
+  const t0 = Date.now();
+  await assert.rejects(new GeminiProvider('K', 'gemini-flash-latest', noSleep, { perModelMs: 100, totalMs: 150 }).complete({ system: 's', prompt: 'p' }), (e: Error) => {
+    assert.match(e.message, /too slow/);
+    assert.doesNotMatch(e.message, /internet/);
+    return true;
+  });
+  assert.ok(Date.now() - t0 < 400);
+});
+
+test('a Gemini model that refuses the thinking setting is asked again without it', async () => {
+  const { GeminiProvider, resetGeminiCooldowns, thinkingFor } = await import('../src/llm/gemini');
+  resetGeminiCooldowns();
+  assert.equal(thinkingFor('gemini-2.5-flash'), undefined);
+  assert.equal(thinkingFor('gemini-pro-latest'), undefined);
+  assert.deepEqual(thinkingFor('gemini-3.8-flash'), { thinkingLevel: 'low' });
+  const seen: string[] = [];
+  geminiFetch([{ status: 400, body: { error: { message: 'thinking_level is not supported for this model' } } }, { status: 200 }], seen);
+  const out = await new GeminiProvider('K', 'gemini-flash-latest', noSleep).complete({ system: 's', prompt: 'p' });
+  assert.equal(out, 'ok');
+  assert.deepEqual(seen, ['gemini-flash-latest', 'gemini-flash-latest']);
+});

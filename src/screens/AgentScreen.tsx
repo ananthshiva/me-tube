@@ -71,7 +71,12 @@ export function AgentScreen({ settings, mood, chatVersion, onProfileChanged }: P
       await memory.saveChat(mood.id, final);
       onProfileChanged();
     } catch (e) {
-      const final = [...history, { role: 'agent' as const, text: `Sorry, that didn't work: ${(e as Error).message}`, at: Date.now() }];
+      // Put the message back so it can be sent again with one tap, instead of retyping it.
+      setText((t) => (t.trim() ? t : body));
+      const final = [
+        ...history,
+        { role: 'agent' as const, text: `Sorry, that didn't work: ${(e as Error).message} Your message is back in the box below, so you can send it again.`, at: Date.now() },
+      ];
       setChat(final);
       await memory.saveChat(mood.id, final);
     } finally {
