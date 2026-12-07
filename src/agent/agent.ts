@@ -3,8 +3,13 @@ import { Video } from '../youtube/types';
 import type { Mood } from './moods';
 import { ChannelAffinity, ChatMessage, FeedbackEvent, Profile } from './types';
 
-const moodLine = (m?: Mood) =>
-  m ? `This feed is the viewer's "${m.name}" mood${m.description ? `: ${m.description}` : ''}. Every search and score must fit this mood.` : '';
+/** What a ranking or setup is for: a mood's feed, or a playlist being built from a description. */
+export type RankContext = Pick<Mood, 'name' | 'description'> & { playlist?: boolean };
+
+const moodLine = (m?: RankContext) =>
+  m?.playlist
+    ? `You are building a playlist called "${m.name}" that the viewer described as: ${m.description}. Score how well each video fits that description; videos that don't fit score low.`
+    : m ? `This feed is the viewer's "${m.name}" mood${m.description ? `: ${m.description}` : ''}. Every search and score must fit this mood.` : '';
 
 const PROFILE_RULES = `The profile JSON has:
 - "summary": 1-3 sentences describing what the user enjoys, in second person.
@@ -96,7 +101,7 @@ export async function rankBatch(
   profile: Profile,
   affinity: ChannelAffinity,
   videos: Video[],
-  mood?: Mood,
+  mood?: RankContext,
 ): Promise<Record<string, number>> {
   const liked = Object.values(affinity)
     .filter((a) => a.score >= 2)
@@ -107,7 +112,7 @@ export async function rankBatch(
     .map((a) => a.title)
     .slice(0, 15);
 
-  const system = `You rank YouTube videos for one viewer's feed. ${moodLine(mood)} Score each candidate 0-10 for how likely this viewer enjoys it, judging by title, description, and channel. 10 = exactly their taste, 5 = neutral, 0 = something they want to avoid. Penalise clickbait, reuploads, and spam. Return JSON: {"scores": [{"id": string, "s": number}]} covering every candidate.`;
+  const system = `You rank YouTube videos for one viewer${mood?.playlist ? " (for a playlist)" : "'s feed"}. ${moodLine(mood)} Score each candidate 0-10 for how likely this viewer enjoys it, judging by title, description, and channel. 10 = exactly their taste, 5 = neutral, 0 = something they want to avoid. Penalise clickbait, reuploads, and spam. Return JSON: {"scores": [{"id": string, "s": number}]} covering every candidate.`;
 
   const candidates = videos.map((v) => ({
     id: v.id,

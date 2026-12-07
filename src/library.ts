@@ -84,6 +84,12 @@ export const ops = {
   /** Put first (moving it if it was already there). */
   prepend: (list: Video[], v: Video, cap: number) => [v, ...without(list, v.id)].slice(0, cap),
   remove: without,
+  /** Put a whole list first, in its order (moving any that were already queued). */
+  prependMany: (list: Video[], vs: Video[], cap: number) => {
+    const ids = new Set(vs.map((v) => v.id));
+    const first = vs.filter((v, i) => vs.findIndex((x) => x.id === v.id) === i);
+    return [...first, ...list.filter((v) => !ids.has(v.id))].slice(0, cap);
+  },
   /** Move an item up (-1) or down (+1). */
   move: (list: Video[], id: string, dir: -1 | 1) => {
     const i = list.findIndex((v) => v.id === id);
@@ -107,6 +113,11 @@ export const library = {
   async playNext(v: Video) {
     await ensureLoaded();
     commit({ ...state, queue: ops.prepend(state.queue, v, CAPS.queue) });
+  },
+  /** Puts a playlist at the front of the queue, so it plays now and in order. */
+  async queueFirst(vs: Video[]) {
+    await ensureLoaded();
+    commit({ ...state, queue: ops.prependMany(state.queue, vs, CAPS.queue) });
   },
   /** Takes the first video off the queue (to play it). */
   async shiftQueue(): Promise<Video | undefined> {

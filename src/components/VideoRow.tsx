@@ -1,6 +1,7 @@
 import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { library } from '../library';
 import { showActions } from './ActionSheet';
+import { addToPlaylistMenu } from './playlistMenu';
 import { PlayerApi } from '../player';
 import { colors } from '../theme';
 import { Video } from '../youtube/types';
@@ -13,6 +14,8 @@ export function videoMenu(v: Video, player: PlayerApi, extra: { text: string; on
     { text: 'Play next', onPress: () => library.playNext(v) },
     { text: 'Add to queue', onPress: () => library.addToQueue(v) },
     { text: 'Watch later', onPress: () => library.add('later', v) },
+    // Runs after the sheet closes, so it can open the playlist picker as a new sheet.
+    { text: 'Add to playlist…', onPress: () => addToPlaylistMenu(v) },
     ...extra,
     { text: 'Open in YouTube', onPress: () => Linking.openURL(`https://www.youtube.com/watch?v=${v.id}`) },
   ]);

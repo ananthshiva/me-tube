@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme';
 
@@ -28,6 +28,7 @@ export function showActions(title: string | undefined, subtitle: string | undefi
 /** Mount once near the app root. */
 export function ActionSheetHost() {
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [sheet, setSheet] = useState<Sheet | null>(null);
   useEffect(() => {
     show = setSheet;
@@ -48,9 +49,11 @@ export function ActionSheetHost() {
           ) : null}
           {sheet?.subtitle ? <Text style={styles.subtitle}>{sheet.subtitle}</Text> : null}
           <View style={{ marginTop: 6 }}>
-            {sheet?.options.map((o) => (
+            {/* Long menus (e.g. many playlists) scroll instead of running off screen. */}
+            <ScrollView style={{ maxHeight: height * 0.6 }}>
+            {sheet?.options.map((o, i) => (
               <Pressable
-                key={o.text}
+                key={`${i}:${o.text}`}
                 style={({ pressed }) => [styles.option, pressed && { backgroundColor: colors.border }]}
                 onPress={() => {
                   close();
@@ -61,6 +64,7 @@ export function ActionSheetHost() {
                 <Text style={[styles.optionText, o.destructive && { color: colors.accent }]}>{o.text}</Text>
               </Pressable>
             ))}
+            </ScrollView>
             <Pressable style={({ pressed }) => [styles.option, styles.cancel, pressed && { backgroundColor: colors.border }]} onPress={close}>
               <Text style={[styles.optionText, { color: colors.muted }]}>Cancel</Text>
             </Pressable>

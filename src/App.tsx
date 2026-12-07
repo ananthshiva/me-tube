@@ -6,6 +6,7 @@ import { setupMood } from './agent/feed';
 import { deleteMoodData, loadActiveMoodId, loadMoods, Mood, newMoodId, saveActiveMoodId, saveMoods } from './agent/moods';
 import { ActionSheetHost } from './components/ActionSheet';
 import { MoodEditor } from './components/MoodEditor';
+import { TextPromptHost } from './components/TextPrompt';
 import { PlayerModal } from './components/PlayerModal';
 import { library } from './library';
 import { PlayerApi, PlayerContext } from './player';
@@ -193,7 +194,7 @@ function Shell() {
           <SearchScreen settings={settings} />
         </View>
         <View style={[styles.screen, tab !== 'library' && styles.hidden]}>
-          <LibraryScreen />
+          <LibraryScreen settings={settings} />
         </View>
         <View style={[styles.screen, tab !== 'settings' && styles.hidden]}>
           <SettingsScreen settings={settings} onSave={save} />
@@ -201,6 +202,7 @@ function Shell() {
 
         <PlayerModal current={nowPlaying} onPlay={playerApi.play} onClose={() => setNowPlaying(null)} />
         <ActionSheetHost />
+        <TextPromptHost />
         <MoodEditor visible={editing !== undefined} initial={editing ?? null} onCancel={() => setEditing(undefined)} onSave={saveMood} />
 
         <View style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 8) }, keyboardOpen && styles.hidden]}>
