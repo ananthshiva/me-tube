@@ -28,11 +28,11 @@ let lastOffline = 0;
 const OFFLINE_MEMORY_MS = 30_000;
 const recentlyOffline = () => Date.now() - lastOffline < OFFLINE_MEMORY_MS;
 /** No connection at all, as opposed to a slow or failing server. */
-const isOffline = (e: unknown) => e instanceof NetworkError && !e.timedOut;
+export const isOffline = (e: unknown) => e instanceof NetworkError && !e.timedOut;
 export const OFFLINE_NOTICE = "You're offline. Showing videos already saved on the phone; pull down to refresh once you're back online.";
 const OFFLINE_EMPTY = "You're offline. Pull down to try again once you're back online.";
 
-function pauseAi(e: unknown) {
+export function pauseAi(e: unknown) {
   // An unreadable reply (already asked twice) is a one-off: the AI is up, so keep using it.
   if (e instanceof BadReplyError) return;
   // Offline: the AI is fine, so don't keep it off for minutes after the connection comes back.
@@ -44,11 +44,17 @@ function pauseAi(e: unknown) {
   aiPausedFor = aiCurrent;
   aiPauseReason = (e as Error)?.message ?? 'unavailable';
 }
-function aiFor(settings: Settings) {
+/** The AI to use now, or null while it's paused after a failure (keyword ranking meanwhile). */
+export function aiFor(settings: Settings) {
   aiCurrent = `${settings.provider}:${activeLlmKey(settings)}`;
   const paused = Date.now() < aiPausedUntil && aiPausedFor === aiCurrent;
   return paused ? null : createProvider(settings);
 }
+/** Why the AI is paused, for notices. */
+export const aiPausedReason = () => aiPauseReason;
+export const markOffline = () => {
+  lastOffline = Date.now();
+};
 const CHANNELS_PER_REFILL = 2;
 /** If liked channels already supplied this many fresh videos, one discovery search is enough. */
 const POOL_ENOUGH = 20;

@@ -7,6 +7,7 @@ import { library, useLibrary } from '../library';
 import { colors } from '../theme';
 import { AUTO_NEXT_SECONDS, embedErrorMessage, PLAYER_LOAD_FAILED } from '../youtube/embed';
 import { Video } from '../youtube/types';
+import { addToPlaylistMenu } from './playlistMenu';
 import { ORIGIN } from './ShortPlayer';
 
 const WebView = RNWebView as unknown as React.ComponentType<any>;
@@ -170,6 +171,7 @@ export function PlayerModal({ current, onPlay, onClose }: Props) {
               <View style={styles.buttons}>
                 <Chip label={liked ? '♥ Liked' : '♡ Like'} on={liked} onPress={() => library.toggle('liked', video)} />
                 <Chip label={later ? '✓ Watch later' : '🕒 Watch later'} on={later} onPress={() => library.toggle('later', video)} />
+                <Chip label="＋ Playlist" onPress={() => addToPlaylistMenu(video)} />
                 {lib.queue.length ? <Chip label="⏭ Next" onPress={next} /> : null}
               </View>
             </View>

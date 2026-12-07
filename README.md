@@ -20,6 +20,8 @@ Tell it in plain words what you're in the mood for, like *"street food, football
 
 **Queue it up.** Search any video, then add it to your queue, play it next or save it for later. Reorder or trim *Up next*, and the next video starts on its own. Liked videos, Watch later and History are all in your Library.
 
+**Playlists, by hand or by prompt.** Add any video to your own playlists, or describe one ("30 min of beginner football drills") and the agent builds it for you.
+
 **Private by design.** No account and no server. Your keys, history and preferences stay on your phone. It only talks to YouTube and the AI you pick.
 
 **Free to run.** BYOK- Bring your own free YouTube key and a free Gemini key, or use Claude or OpenAI if you prefer.
@@ -304,8 +306,10 @@ The workflow waits for the EAS build (usually 10 to 30 minutes on the free plan)
 
 - **Search tab:** find any video, with filters for *Any length*, *Under 4 min*, *4–20 min* and *Over 20 min*. Each new search uses 1 of your ~100 daily searches, and the tab shows how many are left. Re-running a search within 24 hours (including from **Recent**) is free. **Load more** is another search. **Pasting a YouTube link** plays it straight away without a search.
 - **Player:** tapping any video opens a player with YouTube's controls, plus **Like**, **Watch later**, **⏭ Next** and an **Up next** list you can reorder or trim. When a video ends, the next one in the queue starts automatically. Anything you play is added to History and won't show up in your feeds again.
-- **Queue anywhere:** **+** on a search result adds it to the queue. **⋯** (in Search, Library, or the feed's side buttons) gives *Play now*, *Play next*, *Add to queue*, *Watch later* and *Open in YouTube*.
-- **Library tab:** Queue (▶ Play queue, move up/down, remove), Watch later (▶ Play all), Liked (from the feed or player) and History (last 100). Everything is stored on the phone.
+- **Queue anywhere:** **+** on a search result adds it to the queue. **⋯** (in Search, Library, or the feed's side buttons) gives *Play now*, *Play next*, *Add to queue*, *Watch later*, *Add to playlist…* and *Open in YouTube*. The player has a **＋ Playlist** button too.
+- **Library tab:** Queue (▶ Play queue, move up/down, remove), Playlists, Watch later (▶ Play all), Liked (from the feed or player) and History (last 100). Everything is stored on the phone.
+- **Playlists:** make one with **＋ New playlist** or from *Add to playlist…* on any video. Open a playlist to play it (it goes to the front of the queue, in order), reorder or remove videos, rename it or delete it.
+- **✦ Create with prompt:** describe a playlist in plain words, optionally with a length or a number of videos. The agent makes one AI call to plan 1–3 searches, runs them through the Search tab's 24-hour cache (so the same prompt again is free), stops searching once it has enough to choose from, applies the feed's free pre-filter, ranks the best 30 in one AI call and fills the playlist to the time or count you asked for. If the AI is unavailable it falls back to keyword searches (at most two) and keyword ranking, and tells you so.
 
 ## Moods and full-length videos
 
